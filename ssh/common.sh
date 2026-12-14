@@ -1,5 +1,4 @@
-# 用途：公共模块：颜色 / 环境变量 / 通用辅助函数，被主脚本 source
-# -*- common 公共模块：颜色、环境变量、通用辅助函数，被主脚本 source -*-
+# 用途：公共模块：颜色 / 环境变量 / 通用辅助函数（包管理、下载重试），被主脚本 source
 # 颜色定义
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -33,8 +32,8 @@ if systemctl list-unit-files 2>/dev/null | grep -q '^sshd\.service'; then
 fi
 
 # 版本信息（改名避免被后面 . /etc/os-release 的 VERSION 覆盖）
-TOOL_VERSION="1.1"
-AUTHOR="hiyuelin & AI Assistant"
+TOOL_VERSION="1.2"
+AUTHOR="fr97（高山流水）"
 TELEGRAM="https://www.fr97.cn"
 
 # 获取服务器信息
@@ -43,7 +42,41 @@ uptime=$(uptime -p)
 uptime_c=$(echo $uptime | sed 's/up/已运行/; s/hour/时/; s/minutes/分/; s/days/天/')
 load=$(uptime | awk -F'load average:' '{ print $2 }')
 
-# -*- common 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
+# 统一安装软件包：自动识别 apt / yum / dnf / apk / zypper
+pkg_install() {
+    local pkgs="$*"
+    if command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -y >/dev/null 2>&1
+        DEBIAN_FRONTEND=noninteractive apt-get install -y $pkgs >/dev/null 2>&1
+    elif command -v dnf >/dev/null 2>&1; then
+        dnf install -y $pkgs >/dev/null 2>&1
+    elif command -v yum >/dev/null 2>&1; then
+        yum install -y $pkgs >/dev/null 2>&1
+    elif command -v apk >/dev/null 2>&1; then
+        apk add $pkgs >/dev/null 2>&1
+    elif command -v zypper >/dev/null 2>&1; then
+        zypper install -y $pkgs >/dev/null 2>&1
+    else
+        echo -e "${RED}未识别的包管理器，请手动安装: $pkgs${NC}"
+        return 1
+    fi
+}
+
+# 带重试的下载：curl --retry，失败返回非零
+dl_retry() {
+    # 用法: dl_retry <输出文件> <URL>
+    local out="$1" url="$2"
+    curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 300 "$url" -o "$out"
+}
+
+# root 校验：非 root 且无 sudo 能力时返回 1
+require_root() {
+    if [ "$(id -u)" -ne 0 ] && ! command -v sudo >/dev/null 2>&1; then
+        echo -e "${RED}此功能需要 root 权限，请用 root 或 sudo 运行${NC}"
+        return 1
+    fi
+    return 0
+}
 
 get_greeting() {
     local hour=$(date +"%H")
