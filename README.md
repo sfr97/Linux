@@ -1,0 +1,32 @@
+# Linux 工具箱
+
+一套自用的 Linux 服务器运维 / 装机 / 测评脚本集合，主菜单统一入口，功能按模块拆分在 `ssh/` 目录，方便维护。
+
+## 一键运行
+
+```bash
+bash <(curl -fsSL https://cnb.cool/sfr97/Linux/-/git/raw/main/Linux.sh)
+```
+
+主入口 `Linux.sh` 优先加载本地 `ssh/` 模块，缺失时自动从 cnb 拉取在线模块。
+
+## 目录结构
+
+- `Linux.sh`：主菜单入口，负责分发到各功能模块
+- `ssh/common.sh`：公共函数（颜色、日志、环境检测等）
+- `ssh/sys.sh`：系统基础设置
+- `ssh/network.sh`：网络相关（端口、防火墙、BBR 等）
+- `ssh/disk.sh`：磁盘 / 分区 / 挂载
+- `ssh/swap.sh`：Swap 管理
+- `ssh/optimize.sh`：系统优化
+- `ssh/docker.sh`：Docker 安装与管理
+- `ssh/mirror.sh`：换源 / 镜像管理
+- `ssh/panels.sh`：面板安装
+- `ssh/scripts.sh`：常用辅助脚本集合
+- `ssh/dd.sh`：DD / 重装系统菜单（Ubuntu、Debian、CentOS Stream、Alpine、OpenCloudOS、Alibaba、TencentOS、Windows 等）
+- `ssh/reinstall.sh`：重装系统后端脚本
+- `ssh/Geekbench.sh`、`ssh/nodequality.sh`、`ssh/goecs.sh`：跑分 / 测评工具
+
+## 镜像同步
+
+main 分支推送后，由 cnb 流水线自动同步到 Gitee / GitCode 镜像仓。
