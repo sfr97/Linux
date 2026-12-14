@@ -1,0 +1,1242 @@
+# 用途：系统操作菜单：主机名 / 时区 / 内核 / 系统信息等
+# -*- sys 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
+
+system_menu() {
+    clear
+    echo "=== 小宋系统操作菜单 ==="
+    echo "1. 一键重启服务器"
+    echo "2. 一键修改密码"
+    echo "3. 一键同步上海时间"
+    echo "4. 一键修改SSH端口"
+    echo "5. 一键修改DNS"
+    echo "6. 一键开启/关闭SSH登录"
+    echo "7. 一键更新系统最新版系统"
+    echo "8. 一键更换中科大源"
+    echo "9. 一键更换腾讯源"
+    echo "10. 一键更换南京源"
+    echo "11. 一键创建子用户或管理员"
+    echo "12. 一键查看当前与连接的IP"
+    echo "13. 一键修改服务器主机名"
+    echo "14. 一键安装系统依赖"
+    echo "15. 一键查看SSH登录成功的IP地址"
+    echo "16. 新的ssh登陆页面"
+    echo "17. 系统清理"
+    echo "18. 查看ipv4在线主机数量"
+    echo "19. 查看ipv6(64段)在线主机数量"
+    echo "q. 返回上级菜单"
+}
+
+restart_server() { reboot; }
+
+change_password() { passwd; }
+
+sync_shanghai_time() {
+    timedatectl set-timezone Asia/Shanghai
+    echo "时间已同步"
+    read -p "按回车返回"
+}
+
+change_ssh_port() {
+    current_port=$(grep -E '^#?Port' /etc/ssh/sshd_config | grep -v '#' | awk '{print $2}' 2>/dev/null)
+    [ -z "$current_port" ] && current_port="22"
+    echo -e "当前SSH端口：${GREEN}$current_port${NC}"
+    read -p "请输入新的SSH端口（回车不修改）: " port
+    if [ -z "$port" ]; then echo -e "${YELLOW}已取消修改，返回菜单${NC}"; sleep 1; return; fi
+    sed -i "s/^#Port 22/Port $port/" /etc/ssh/sshd_config
+    sed -i "s/^Port .*/Port $port/" /etc/ssh/sshd_config
+    # 用 Include 引入的 drop-in 也可能覆盖 Port，检查实际监听值
+    if ! systemctl restart "$SSH_SERVICE" 2>/dev/null; then
+        echo -e "${RED}重启 $SSH_SERVICE 失败，请检查 /etc/ssh/sshd_config 语法（sshd -t）${NC}"
+        read -p "按回车返回"
+        return
+    fi
+    echo -e "${GREEN}SSH端口已修改为：$port${NC}"
+    read -p "按回车返回"
+}
+
+set_dns() {
+    # 校验root权限
+    if [ "$(id -u)" -ne 0 ]; then
+        echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
+        sleep 2
+        return 1
+    fi
+
+    # 获取出口网卡（仅用于信息显示，不用于接口操作）
+    NIC=$(ip route get 8.8.8.8 2>/dev/null | awk '/dev/ {print $5;exit}')
+    if [[ -z "$NIC" ]]; then
+        echo -e "${RED}自动识别网卡失败，请手动检查网络连通性${NC}"
+        sleep 2
+        return 1
+    fi
+
+    while true; do
+        clear
+        echo -e "\n${CYAN}=========================${NC}"
+        echo -e "${GREEN}当前系统生效DNS${NC}"
+        echo -e "${CYAN}=========================${NC}"
+        # 优先通过 systemd-resolved 获取
+        if command -v resolvectl &>/dev/null; then
+            resolvectl status | grep -E 'DNS Servers|Current DNS Server' | sed 's/^/  /'
+        else
+            grep ^nameserver /etc/resolv.conf 2>/dev/null || echo -e "${RED}未读取到DNS服务器${NC}"
+        fi
+        echo -e "\n"
+
+        echo -e "${GREEN}==== DNS切换菜单 ====${NC}"
+        echo "1) 国内优化DNS(阿里+腾讯)"
+        echo "   223.5.5.5 , 119.29.29.29"
+        echo
+        echo "2) 腾讯云公共DNS"
+        echo "   183.60.83.19 , 183.60.82.98"
+        echo
+        echo "3) 海外纯净DNS(Cloudflare+Google)"
+        echo "   1.1.1.1 , 8.8.8.8"
+        echo
+        echo -e "${CYAN}q) 返回上级菜单${NC}"
+        echo -n "请输入选择 [1/2/3/q]："
+        read -r dns_choice
+
+        if [[ "$dns_choice" == "q" ]]; then
+            break
+        fi
+
+        # 定义DNS（数组和字符串）
+        case "$dns_choice" in
+            1)
+                dns_arr=("223.5.5.5" "119.29.29.29")
+                dns_str="223.5.5.5 119.29.29.29"
+                dns_comma="223.5.5.5,119.29.29.29"
+                echo -e "\n${GREEN}已选中：国内阿里+腾讯DNS${NC}"
+                ;;
+            2)
+                dns_arr=("183.60.83.19" "183.60.82.98")
+                dns_str="183.60.83.19 183.60.82.98"
+                dns_comma="183.60.83.19,183.60.82.98"
+                echo -e "\n${GREEN}已选中：腾讯云公共DNS${NC}"
+                ;;
+            3)
+                dns_arr=("1.1.1.1" "8.8.8.8")
+                dns_str="1.1.1.1 8.8.8.8"
+                dns_comma="1.1.1.1,8.8.8.8"
+                echo -e "\n${GREEN}已选中：Cloudflare+Google DNS${NC}"
+                ;;
+            *)
+                echo -e "\n${RED}输入错误，请重新选择！${NC}"
+                sleep 1
+                continue
+                ;;
+        esac
+
+        # ---------- 配置 DNS（安全模式，不操作网络接口） ----------
+        success=0
+
+        # 1) 优先使用 systemd-resolved（Debian/Ubuntu 默认，最安全）
+        if command -v resolvectl &>/dev/null; then
+            echo -e "${CYAN}使用 systemd-resolved 配置 DNS${NC}"
+            # 为当前网卡设置 DNS（不会影响网络连接）
+            resolvectl dns "$NIC" "${dns_arr[@]}" 2>/dev/null || resolvectl dns "${dns_arr[@]}" 2>/dev/null
+            # 禁止 DHCP 覆盖 DNS（可选）
+            resolvectl domain "$NIC" "~." 2>/dev/null
+            # 持久化到 /etc/systemd/resolved.conf（重启后保留）
+            sed -i 's/^#\?DNS=.*/DNS='"$dns_str"'/' /etc/systemd/resolved.conf
+            sed -i 's/^#\?FallbackDNS=.*/FallbackDNS=1.1.1.1/' /etc/systemd/resolved.conf
+            # 重启 resolved 服务（安全，只影响 DNS，不影响网络接口）
+            systemctl restart systemd-resolved
+            success=1
+        fi
+
+        # 2) NetworkManager（如果 resolved 不可用，且存在 nmcli）
+        if [ $success -eq 0 ] && command -v nmcli &>/dev/null; then
+            echo -e "${CYAN}使用 NetworkManager 配置 DNS（仅修改配置，不重启连接）${NC}"
+            conn=$(nmcli -t -f DEVICE,TYPE,CONNECTION device status | grep -E "^$NIC:" | cut -d: -f3)
+            if [ -z "$conn" ]; then
+                conn=$(nmcli -t -f NAME,DEVICE connection show --active | head -n1 | cut -d: -f1)
+            fi
+            if [ -n "$conn" ]; then
+                nmcli con mod "$conn" ipv4.dns "${dns_arr[*]}"
+                nmcli con mod "$conn" ipv4.ignore-auto-dns yes
+                # 重新加载配置，不执行 down/up，避免断网
+                nmcli con reload "$conn"
+                echo -e "${YELLOW}NetworkManager 配置已修改，需要手动重启网络连接或重启系统生效${NC}"
+                success=1
+            else
+                echo -e "${YELLOW}未找到活动连接，跳过 NetworkManager 配置${NC}"
+            fi
+        fi
+
+        # 3) 传统 ifupdown（仅修改 /etc/network/interfaces，不执行 ifdown/ifup）
+        if [ $success -eq 0 ] && [ -f /etc/network/interfaces ] && grep -q "^iface $NIC" /etc/network/interfaces; then
+            echo -e "${CYAN}使用 ifupdown，修改 /etc/network/interfaces（需手动重启网络）${NC}"
+            cp /etc/network/interfaces /etc/network/interfaces.bak
+            awk -v nic="$NIC" -v dns="$dns_str" '
+                BEGIN { in_block=0; added=0; print; next }
+                /^iface '"$NIC"' / { in_block=1; print; next }
+                in_block && /^[[:space:]]*dns-nameservers/ {
+                    print "    dns-nameservers " dns;
+                    added=1;
+                    next
+                }
+                in_block && /^[[:space:]]*[^[:space:]#]/ && !/^[[:space:]]*dns-nameservers/ && added==0 {
+                    print "    dns-nameservers " dns;
+                    added=1;
+                }
+                { print }
+                END { if (in_block && added==0) print "    dns-nameservers " dns }
+            ' /etc/network/interfaces.bak > /etc/network/interfaces
+            echo -e "${YELLOW}配置已写入 /etc/network/interfaces，请手动执行 'systemctl restart networking' 或重启系统生效${NC}"
+            success=1
+        fi
+
+        # 4) 兜底：直接修改 /etc/resolv.conf（不锁定）
+        if [ $success -eq 0 ]; then
+            echo -e "${YELLOW}未检测到常见 DNS 管理工具，直接写入 /etc/resolv.conf${NC}"
+            chattr -i /etc/resolv.conf 2>/dev/null
+            rm -f /etc/resolv.conf
+            {
+                echo "# Generated by set_dns() - $(date)"
+                echo "nameserver ${dns_arr[0]}"
+                echo "nameserver ${dns_arr[1]}"
+            } > /etc/resolv.conf
+            echo -e "${RED}警告：重启后可能被覆盖，建议安装 systemd-resolved 或使用其他工具持久化${NC}"
+            success=1
+        fi
+
+        # 屏蔽 cloud-init（可选）
+        if [ -d /etc/cloud ]; then
+            mkdir -p /etc/cloud/cloud.cfg.d/
+            echo -e "network:\n  config: disabled" > /etc/cloud/cloud.cfg.d/99-disable-network-reset.cfg
+        fi
+
+        # 显示结果
+        if [ $success -eq 1 ]; then
+            echo -e "\n${GREEN}✅ DNS 配置已完成${NC}"
+            echo -e "${CYAN}当前生效 DNS：${NC}"
+            if command -v resolvectl &>/dev/null; then
+                resolvectl status | grep -E 'DNS Servers|Current DNS Server'
+            else
+                cat /etc/resolv.conf
+            fi
+            echo -e "\n${CYAN}提示：若网络正常，无需重启；若发现解析失效，可重启 systemd-resolved 或网络服务。${NC}"
+        else
+            echo -e "\n${RED}❌ 配置失败，请检查网络环境${NC}"
+        fi
+        sleep 4
+    done
+}
+
+toggle_ssh() {
+    if systemctl is-active --quiet "$SSH_SERVICE"; then
+        systemctl stop "$SSH_SERVICE" && systemctl disable "$SSH_SERVICE"
+        echo "SSH 已禁用"
+    else
+        systemctl enable "$SSH_SERVICE" && systemctl start "$SSH_SERVICE"
+        echo "SSH 已启用"
+    fi
+    read -p "按回车返回"
+}
+
+update_system() {
+    if [ -f /etc/redhat-release ]; then
+        yum update -y
+    elif [ -f /etc/lsb-release ] || [ -f /etc/debian_version ]; then
+        # 非交互，避免 sshd_config/grub 等配置更新弹窗导致脚本看似卡死
+        DEBIAN_FRONTEND=noninteractive apt update && DEBIAN_FRONTEND=noninteractive apt upgrade -y
+    fi
+    read -p "按回车返回"
+}
+
+switch_apt_mirror() {
+    local mirror=$1
+    local f changed=0
+
+    # 旧格式：sources.list 和 sources.list.d/*.list
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+        [ -f "$f" ] || continue
+        if grep -Eq 'deb.debian.org|security.debian.org|archive.ubuntu.com|security.ubuntu.com|ports.ubuntu.com' "$f"; then
+            sed -i \
+                -e "s|deb.debian.org|${mirror}|g" \
+                -e "s|security.debian.org|${mirror}|g" \
+                -e "s|archive.ubuntu.com|${mirror}|g" \
+                -e "s|security.ubuntu.com|${mirror}|g" \
+                -e "s|ports.ubuntu.com|${mirror}|g" \
+                "$f"
+            changed=1
+        fi
+    done
+
+    # 新格式 deb822：debian.sources / ubuntu.sources 等，域名出现在 URIs: 字段
+    for f in /etc/apt/sources.list.d/*.sources; do
+        [ -f "$f" ] || continue
+        if grep -Eq 'deb.debian.org|security.debian.org|archive.ubuntu.com|security.ubuntu.com|ports.ubuntu.com' "$f"; then
+            sed -i \
+                -e "s|deb.debian.org|${mirror}|g" \
+                -e "s|security.debian.org|${mirror}|g" \
+                -e "s|archive.ubuntu.com|${mirror}|g" \
+                -e "s|security.ubuntu.com|${mirror}|g" \
+                -e "s|ports.ubuntu.com|${mirror}|g" \
+                "$f"
+            changed=1
+        fi
+    done
+
+    if [ "$changed" -eq 0 ]; then
+        echo -e "${RED}未在 apt 源配置中找到可替换的官方域名，请手动检查 /etc/apt/sources.list.d/${NC}"
+        read -p "按回车返回"
+        return 1
+    fi
+
+    apt update
+    return 0
+}
+
+change_to_ustc() {
+    if [ -f /etc/redhat-release ]; then
+        cp /etc/yum.repos.d/CentOS-Base.repo /etc/yum.repos.d/CentOS-Base.repo.bak
+        curl -s -o /etc/yum.repos.d/CentOS-Base.repo https://mirrors.ustc.edu.cn/repo/Centos-7.repo
+        yum clean all && yum makecache
+    elif [ -f /etc/debian_version ] || grep -qi 'ubuntu' /etc/os-release 2>/dev/null; then
+        switch_apt_mirror mirrors.ustc.edu.cn && echo "已切换为中科大源并完成 apt update"
+    fi
+    read -p "按回车返回"
+}
+
+change_to_tencent() {
+    if [ -f /etc/redhat-release ]; then
+        cp /etc/yum.repos.d/CentOS-Base.repo /etc/yum.repos.d/CentOS-Base.repo.bak
+        curl -s -o /etc/yum.repos.d/CentOS-Base.repo https://mirrors.cloud.tencent.com/repo/Centos-7.repo
+        yum clean all && yum makecache
+    elif [ -f /etc/debian_version ] || grep -qi 'ubuntu' /etc/os-release 2>/dev/null; then
+        switch_apt_mirror mirrors.cloud.tencent.com && echo "已切换为腾讯云源并完成 apt update"
+    fi
+    read -p "按回车返回"
+}
+
+change_to_nju() {
+    if [ -f /etc/redhat-release ]; then
+        cp /etc/yum.repos.d/CentOS-Base.repo /etc/yum.repos.d/CentOS-Base.repo.bak
+        curl -s -o /etc/yum.repos.d/CentOS-Base.repo https://mirrors.nju.edu.cn/repo/Centos-7.repo
+        yum clean all && yum makecache
+    elif [ -f /etc/debian_version ] || grep -qi 'ubuntu' /etc/os-release 2>/dev/null; then
+        switch_apt_mirror mirrors.nju.edu.cn && echo "已切换为南京大学源并完成 apt update"
+    fi
+    read -p "按回车返回"
+}
+
+create_user() {
+    read -p "请输入用户名: " username
+    useradd -m $username
+    passwd $username
+    read -p "设为管理员? (y/n): " su
+    # Debian/Ubuntu 没有 wheel 组，只有 sudo；不能用 && 串接，否则 wheel 失败会跳过 sudo
+    if [ "$su" = "y" ]; then
+        if getent group sudo >/dev/null 2>&1; then
+            usermod -aG sudo "$username"
+        elif getent group wheel >/dev/null 2>&1; then
+            usermod -aG wheel "$username"
+        else
+            echo -e "${RED}未找到 sudo/wheel 组，未能授予管理员权限${NC}"
+        fi
+    fi
+    read -p "按回车返回"
+}
+
+show_connected_ips_count() {
+    install_netstat
+    netstat -tn | awk '{print $5}' | grep -v 'Address' | cut -d: -f1 | sort | uniq -c | sort -nr
+    read -p "按回车返回"
+}
+
+change_hostname() {
+    read -p "请输入新的主机名：" new_hostname
+    [ -n "$new_hostname" ] && sudo hostnamectl set-hostname "$new_hostname" && echo "主机名已修改"
+    read -p "按回车返回"
+}
+
+install_full_deps() {
+    clear
+    echo -e "${GREEN}=== 安装系统必备依赖 ===${NC}"
+    echo -e "${YELLOW}系统：Debian / Ubuntu / CentOS 自动适配${NC}"
+    echo "============================================="
+
+    if [ -f /etc/redhat-release ]; then
+        yum install -y \
+        curl wget git unzip zip tar bzip2 xz zstd \
+        util-linux coreutils grep sed gawk make cmake gcc gcc-c++ \
+        perl python3 python3-pip net-tools iproute2 bridge-utils \
+        bind-utils bc jq openssl ca-certificates nmap socat \
+        sudo fping
+
+    elif [ -f /etc/lsb-release ] || [ -f /etc/debian_version ]; then
+        apt update -y
+        echo ""
+        echo -e "${CYAN}正在安装依赖包...${NC}"
+        echo ""
+        apt install -y \
+        curl wget git unzip zip tar bzip2 xz-utils zstd \
+        util-linux coreutils grep sed gawk make cmake g++ \
+        perl python3 python3-pip net-tools iproute2 bridge-utils \
+        bind9-dnsutils bc jq openssl ca-certificates nmap socat \
+        sudo fping
+
+        echo ""
+        echo -e "${YELLOW}提示：系统检查到有可更新的软件包${NC}"
+        echo -e "${YELLOW}如需更新，请执行菜单中的【系统更新】功能${NC}"
+    else
+        echo -e "${RED}不支持当前系统${NC}"
+    fi
+
+    echo ""
+    echo -e "${GREEN}✅ 依赖安装完成！${NC}"
+    read -p "按回车键返回..."
+}
+
+show_login_ips() {
+    echo "=== 登录成功IP ==="
+    
+    # 新版 Debian/Ubuntu 使用 journalctl 读取SSH登录日志（通用方案）
+    if command -v journalctl &> /dev/null; then
+        # 提取 SSH 成功登录的 IP（无视大小写、兼容所有系统）
+        journalctl -u ssh.service --no-pager | grep -i 'accepted' | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | sort -u
+    else
+        echo "不支持当前系统日志"
+    fi
+    
+    read -p "按回车返回"
+}
+
+linux_clean() {
+    echo -e "${CYAN}正在系统清理...${NC}"
+    
+    # 初始化计数器
+    local total_files=0
+    local total_size=0
+    local has_clean=0
+    
+    # 检查是否为root
+    if [[ $EUID -ne 0 ]]; then
+        echo -e "${YELLOW}警告：建议以root权限运行以获得完整清理效果${NC}"
+    fi
+    
+    # ==========================================
+    # DNF (Fedora, RHEL 8+)
+    # ==========================================
+    if command -v dnf &>/dev/null; then
+        echo "重建RPM数据库..."
+        rpm --rebuilddb 2>/dev/null || true
+        
+        echo "删除未使用的依赖..."
+        dnf autoremove -y 2>/dev/null || true
+        
+        echo "清理缓存..."
+        dnf clean all 2>/dev/null || true
+        
+        echo "更新缓存..."
+        dnf makecache 2>/dev/null || true
+        
+        # 清理journal日志（静默模式）
+        if command -v journalctl &>/dev/null; then
+            local before_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            journalctl --rotate 2>/dev/null || true
+            journalctl --vacuum-time=7d 2>/dev/null || true
+            journalctl --vacuum-size=500M 2>/dev/null || true
+            local after_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            if [[ -n "$before_size" && -n "$after_size" ]]; then
+                local freed=$((before_size - after_size))
+                if [[ $freed -gt 0 ]]; then
+                    total_size=$((total_size + freed))
+                    has_clean=1
+                    echo -e "${GREEN}  ✓ journal日志释放: $(numfmt --to=iec $freed 2>/dev/null || echo "${freed}B")${NC}"
+                fi
+            fi
+        fi
+        
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" -o -name "*.gz" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.gz" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" -o -name "*.gz" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # YUM (CentOS 7, RHEL 7)
+    # ==========================================
+    if command -v yum &>/dev/null; then
+        echo "重建RPM数据库..."
+        rpm --rebuilddb 2>/dev/null || true
+        
+        echo "删除未使用的依赖..."
+        yum autoremove -y 2>/dev/null || true
+        
+        echo "清理缓存..."
+        yum clean all 2>/dev/null || true
+        
+        echo "更新缓存..."
+        yum makecache 2>/dev/null || true
+        
+        # 清理journal日志（静默模式）
+        if command -v journalctl &>/dev/null; then
+            local before_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            journalctl --rotate 2>/dev/null || true
+            journalctl --vacuum-time=7d 2>/dev/null || true
+            journalctl --vacuum-size=500M 2>/dev/null || true
+            local after_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            if [[ -n "$before_size" && -n "$after_size" ]]; then
+                local freed=$((before_size - after_size))
+                if [[ $freed -gt 0 ]]; then
+                    total_size=$((total_size + freed))
+                    has_clean=1
+                    echo -e "${GREEN}  ✓ journal日志释放: $(numfmt --to=iec $freed 2>/dev/null || echo "${freed}B")${NC}"
+                fi
+            fi
+        fi
+        
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" -o -name "*.gz" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.gz" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" -o -name "*.gz" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # APT (Debian, Ubuntu)
+    # ==========================================
+    if command -v apt &>/dev/null; then
+        # 修复dpkg
+        if command -v dpkg &>/dev/null; then
+            dpkg --configure -a 2>/dev/null || true
+        fi
+        apt --fix-broken install -y 2>/dev/null || true
+        
+        echo "删除未使用的依赖..."
+        # 静默执行 autoremove，并捕获输出用于统计
+        apt autoremove --purge -y 2>&1 | grep -E "Removing|Freed space" || true
+        
+        echo "清理缓存..."
+        apt clean -y 2>/dev/null || true
+        apt autoclean -y 2>/dev/null || true
+        
+        # 清理journal日志（静默模式）
+        if command -v journalctl &>/dev/null; then
+            local before_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            journalctl --rotate 2>/dev/null || true
+            journalctl --vacuum-time=7d 2>/dev/null || true
+            journalctl --vacuum-size=500M 2>/dev/null || true
+            local after_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            if [[ -n "$before_size" && -n "$after_size" ]]; then
+                local freed=$((before_size - after_size))
+                if [[ $freed -gt 0 ]]; then
+                    total_size=$((total_size + freed))
+                    has_clean=1
+                    echo -e "${GREEN}  ✓ journal日志释放: $(numfmt --to=iec $freed 2>/dev/null || echo "${freed}B")${NC}"
+                fi
+            fi
+        fi
+        
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" -o -name "*.gz" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.gz" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" -o -name "*.gz" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # PACMAN (Arch Linux)
+    # ==========================================
+    if command -v pacman &>/dev/null; then
+        # 清理孤立包
+        local orphans=$(pacman -Qdtq 2>/dev/null)
+        if [[ -n "$orphans" ]]; then
+            local orphan_count=$(echo "$orphans" | wc -l)
+            echo "删除 $orphan_count 个孤立包..."
+            echo "$orphans" | xargs pacman -Rns --noconfirm 2>/dev/null || true
+            total_files=$((total_files + orphan_count))
+            has_clean=1
+        else
+            echo "没有孤立包需要删除"
+        fi
+        
+        echo "清理缓存..."
+        pacman -Scc --noconfirm 2>/dev/null || true
+        
+        # 清理journal日志（静默模式）
+        if command -v journalctl &>/dev/null; then
+            local before_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            journalctl --rotate 2>/dev/null || true
+            journalctl --vacuum-time=7d 2>/dev/null || true
+            journalctl --vacuum-size=500M 2>/dev/null || true
+            local after_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            if [[ -n "$before_size" && -n "$after_size" ]]; then
+                local freed=$((before_size - after_size))
+                if [[ $freed -gt 0 ]]; then
+                    total_size=$((total_size + freed))
+                    has_clean=1
+                    echo -e "${GREEN}  ✓ journal日志释放: $(numfmt --to=iec $freed 2>/dev/null || echo "${freed}B")${NC}"
+                fi
+            fi
+        fi
+        
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # ZYPPER (openSUSE)
+    # ==========================================
+    if command -v zypper &>/dev/null; then
+        echo "清理缓存..."
+        zypper clean --all 2>/dev/null || true
+        
+        echo "刷新仓库..."
+        zypper refresh 2>/dev/null || true
+        
+        # 清理journal日志（静默模式）
+        if command -v journalctl &>/dev/null; then
+            local before_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            journalctl --rotate 2>/dev/null || true
+            journalctl --vacuum-time=7d 2>/dev/null || true
+            journalctl --vacuum-size=500M 2>/dev/null || true
+            local after_size=$(du -sb /var/log/journal 2>/dev/null | cut -f1 2>/dev/null)
+            if [[ -n "$before_size" && -n "$after_size" ]]; then
+                local freed=$((before_size - after_size))
+                if [[ $freed -gt 0 ]]; then
+                    total_size=$((total_size + freed))
+                    has_clean=1
+                    echo -e "${GREEN}  ✓ journal日志释放: $(numfmt --to=iec $freed 2>/dev/null || echo "${freed}B")${NC}"
+                fi
+            fi
+        fi
+        
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # APK (Alpine Linux)
+    # ==========================================
+    if command -v apk &>/dev/null; then
+        echo "清理包管理器缓存..."
+        apk cache clean 2>/dev/null || true
+        
+        echo "清理APK缓存..."
+        if [ -d "/var/cache/apk" ]; then
+            local before_files=$(find /var/cache/apk -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/cache/apk 2>/dev/null | cut -f1)
+            
+            rm -rf /var/cache/apk/* 2>/dev/null
+            
+            local after_files=$(find /var/cache/apk -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/cache/apk 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理APK缓存: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # OPKG (嵌入式系统)
+    # ==========================================
+    if command -v opkg &>/dev/null; then
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # PKG (FreeBSD)
+    # ==========================================
+    if command -v pkg &>/dev/null; then
+        echo "清理未使用的依赖..."
+        pkg autoremove -y 2>/dev/null || true
+        
+        echo "清理包管理器缓存..."
+        pkg clean -y 2>/dev/null || true
+        
+        # 清理旧日志文件
+        if [ -d "/var/log" ]; then
+            local before_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local before_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            find /var/log -name "*.log" -type f -mtime +30 -delete 2>/dev/null
+            find /var/log -name "*.log.*" -type f -mtime +30 -delete 2>/dev/null
+            
+            local after_files=$(find /var/log -name "*.log" -o -name "*.log.*" 2>/dev/null | wc -l)
+            local after_size=$(du -sb /var/log 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 删除旧日志文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 清理临时文件
+        if [ -d "/tmp" ]; then
+            local before_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local before_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            find /tmp -type f -atime +1 -delete 2>/dev/null
+            
+            local after_files=$(find /tmp -type f 2>/dev/null | wc -l)
+            local after_size=$(du -sb /tmp 2>/dev/null | cut -f1)
+            
+            local deleted_files=$((before_files - after_files))
+            local freed_size=$((before_size - after_size))
+            
+            if [[ $deleted_files -gt 0 ]]; then
+                total_files=$((total_files + deleted_files))
+                total_size=$((total_size + freed_size))
+                has_clean=1
+                echo -e "${GREEN}  ✓ 清理临时文件: $deleted_files 个 (释放 $(numfmt --to=iec $freed_size 2>/dev/null || echo "${freed_size}B"))${NC}"
+            fi
+        fi
+        
+        # 显示汇总
+        echo -e "${GREEN}========================================${NC}"
+        if [[ $has_clean -eq 1 ]]; then
+            echo -e "${GREEN}清理完成！${NC}"
+            echo -e "${GREEN}总计删除文件: $total_files 个${NC}"
+            echo -e "${GREEN}总计释放空间: $(numfmt --to=iec $total_size 2>/dev/null || echo "${total_size}B")${NC}"
+        else
+            echo -e "${YELLOW}没有需要清理的文件，系统已经很干净了！${NC}"
+        fi
+        echo -e "${GREEN}========================================${NC}"
+        echo
+        read -p "按任意键继续..." -n 1 -s
+        echo
+        return 0
+    fi
+    
+    # ==========================================
+    # 未知包管理器
+    # ==========================================
+    echo -e "${RED}错误：未知的包管理器！${NC}"
+    echo "支持的包管理器：dnf, yum, apt, apk, pacman, zypper, opkg, pkg"
+    echo
+    read -p "按任意键继续..." -n 1 -s
+    echo
+    return 1
+}
+
+
+# 菜单1 主循环
+system_run() {
+    while true; do
+        system_menu
+        read -p "请输入选项: " system_choice
+        case $system_choice in
+        1) restart_server ;;
+        2) change_password ;;
+        3) sync_shanghai_time ;;
+        4) change_ssh_port ;;
+        5) set_dns ;;
+        6) toggle_ssh ;;
+        7) update_system ;;
+        8) change_to_ustc ;;
+        9) change_to_tencent ;;
+        10) change_to_nju ;;
+        11) create_user ;;
+        12) show_connected_ips_count ;;
+        13) change_hostname ;;
+        14) install_full_deps ;;
+        15) show_login_ips ;;
+        16) wget -qO- https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh/install_motd.sh | sed 's/\r$//' | bash; read -p '执行完毕，按回车返回菜单...' ;;
+        17) linux_clean ;;
+        18) scan_ipv4 ;;
+        19) scan_ipv6 ;;
+        q) break ;;
+        *) echo -e "${RED}无效选项${NC}"; sleep 1 ;;
+        esac
+    done
+}
+
+# 菜单1-18 扫描同 /24 段开放 22/80/3389 的主机
+scan_ipv4() {
+    pub_ip=$(curl -s -4 icanhazip.com 2>/dev/null)
+    a=$(echo $pub_ip|cut -d. -f1)
+    b=$(echo $pub_ip|cut -d. -f2)
+    c=$(echo $pub_ip|cut -d. -f3)
+    tmpall=$(mktemp)
+    > $tmpall
+
+    echo "公网IPv4: $pub_ip"
+    echo "扫描/24单网段: $a.$b.$c.1 ~ $a.$b.$c.254"
+    echo "----------------------------------"
+
+    for i in {1..254};do
+      (
+        ip="$a.$b.$c.$i"
+        tag=""
+        timeout 1 bash -c "</dev/tcp/$ip/22" >/dev/null 2>&1 && tag+="22 "
+        timeout 1 bash -c "</dev/tcp/$ip/80" >/dev/null 2>&1 && tag+="80 "
+        timeout 1 bash -c "</dev/tcp/$ip/3389" >/dev/null 2>&1 && tag+="3389 "
+        tag=${tag% }
+        [ -n "$tag" ] && echo "$ip|$tag" >>$tmpall
+      )&
+    done
+    wait
+
+    sort -t. -k1,1n -k2,2n -k3,3n -k4,4n $tmpall | while IFS='|' read ip port;do
+      case $port in
+        *22*80*3389*) echo -e "\033[32m22+80+3389开放:\033[0m$ip" ;;
+        *22*80*)      echo -e "\033[32m22+80开放:\033[0m$ip" ;;
+        *22*3389*)    echo -e "\033[32m22+3389开放:\033[0m$ip" ;;
+        *80*3389*)    echo -e "\033[34m80+3389开放:\033[0m$ip" ;;
+        22)           echo -e "\033[32m22开放:\033[0m$ip" ;;
+        80)           echo -e "\033[34m80开放:\033[0m$ip" ;;
+        3389)         echo -e "\033[31m3389开放:\033[0m$ip" ;;
+      esac
+    done
+
+    num22=$(grep '|.*22' $tmpall|wc -l)
+    num80=$(grep '|.*80' $tmpall|wc -l)
+    num3389=$(grep '|.*3389' $tmpall|wc -l)
+    all=$(wc -l <$tmpall)
+
+    echo "----------------------------------"
+    echo "📊 扫描汇总"
+    echo "SSH22开放：$num22 台"
+    echo "WEB80开放：$num80 台"
+    echo "远程3389开放：$num3389 台"
+    echo "合计存活主机：$all 台"
+    rm -f $tmpall
+    read -p "按回车返回菜单..."
+}
+
+# 菜单1-19 扫描 IPv6 /64 段在线主机
+scan_ipv6() {
+    pub_ip6=$(curl -s -6 icanhazip.com 2>/dev/null)
+    if [[ -z "$pub_ip6" ]];then
+        echo -e "${RED}❌ 未获取到IPv6地址${NC}"
+        read -p "按回车返回菜单..."
+        return
+    fi
+    prefix=$(ip -6 addr show 2>/dev/null | grep "$pub_ip6" | awk '{print $2}' | cut -d/ -f2 | head -n1)
+    if [[ ! $prefix =~ ^[0-9]+$ ]];then
+        prefix=128
+    fi
+    net6=$(echo "$pub_ip6" | awk -F: '{OFS=":";print $1,$2,$3,$4}')
+    online=0
+    offline=0
+    echo "公网IPv6: $pub_ip6"
+    if [ "$prefix" -eq 128 ];then
+        echo "前缀: /128（仅单个IP，仅扫描本机）"
+        echo "----------------------------------"
+        if ping -6 -c1 -W1 "$pub_ip6" >/dev/null 2>&1;then
+            echo -e "${GREEN}✅ 本机在线: $pub_ip6${NC}"
+            online=1
+        else
+            echo -e "${RED}❌ 本机离线: $pub_ip6${NC}"
+            offline=1
+        fi
+    else
+        echo "扫描网段: $net6::1 ~ $net6::ff"
+        echo "----------------------------------"
+        for i in {1..255};do
+            ip="$net6::$(printf "%04x" $i)"
+            if ping -6 -c1 -W1 "$ip" >/dev/null 2>&1;then
+                echo -e "${GREEN}✅ 在线: $ip${NC}"
+                ((online++))
+            else
+                echo -e "${BLUE}❌ 不在线: $ip${NC}"
+                ((offline++))
+            fi
+        done
+    fi
+    echo "----------------------------------"
+    echo -e "${YELLOW}📊 扫描完成：在线 $online 台 | 不在线 $offline 台${NC}"
+    read -p "按回车返回菜单..."
+}
+
