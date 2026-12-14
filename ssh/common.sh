@@ -33,7 +33,7 @@ fi
 
 # 版本信息（改名避免被后面 . /etc/os-release 的 VERSION 覆盖）
 TOOL_VERSION="1.2"
-AUTHOR="fr97（高山流水）"
+AUTHOR="fr97"
 TELEGRAM="https://www.fr97.cn"
 
 # 获取服务器信息
