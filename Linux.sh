@@ -2,29 +2,47 @@
 # 小宋Linux工具箱 主入口
 # 各功能模块位于 ssh/ 目录，由本脚本统一 source
 
-RAW_BASE="https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
+# 模块多源：cnb 主源，gitee / gitcode 备用，依次回退
+RAW_BASES=(
+    "https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
+    "https://gitee.com/fr97/linux/raw/main/ssh"
+    "https://gitcode.com/fr97/Linux/raw/main/ssh"
+)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOD_DIR="${SCRIPT_DIR}/ssh"
 _MOD_TMP=""
 
-# 加载模块：本地 ssh/ 目录优先；单管道 curl|bash 时本地没有，从 raw 拉到临时目录再 source
+# 加载模块：本地 ssh/ 目录优先；单管道 curl|bash 时本地没有，依次从多源 raw 拉到临时目录再 source
 load_module() {
-    local name="$1"
+    local name="$1" base
     if [ -f "${MOD_DIR}/${name}.sh" ]; then
         source "${MOD_DIR}/${name}.sh"
-    else
-        [ -z "$_MOD_TMP" ] && _MOD_TMP="$(mktemp -d)"
-        curl -fsSL "${RAW_BASE}/${name}.sh" -o "${_MOD_TMP}/${name}.sh" || { echo "模块下载失败: ${name}"; return 1; }
-        source "${_MOD_TMP}/${name}.sh"
+        return 0
     fi
+    [ -z "$_MOD_TMP" ] && _MOD_TMP="$(mktemp -d)"
+    for base in "${RAW_BASES[@]}"; do
+        if curl -fsSL --retry 2 --retry-delay 2 --connect-timeout 8 --max-time 120 \
+            "${base}/${name}.sh" -o "${_MOD_TMP}/${name}.sh" 2>/dev/null; then
+            source "${_MOD_TMP}/${name}.sh"
+            return 0
+        fi
+    done
+    echo "模块下载失败: ${name}（cnb / gitee / gitcode 均不可达）"
+    return 1
 }
 
 # 公共模块 + 功能模块
 load_module common
-for m in sys network disk scripts optimize docker mirror panels dd; do
+for m in sys network disk scripts optimize docker mirror panels dd extra; do
     load_module "$m"
 done
 [ -n "$_MOD_TMP" ] && trap 'rm -rf "$_MOD_TMP"' EXIT
+
+# root 软提示：信息类功能普通用户可用，修改类功能内部会再校验
+if [ "$(id -u)" -ne 0 ]; then
+    echo -e "${YELLOW}提示：当前非 root，修改类功能（换源/装面板/加固等）可能失败，建议用 root 或 sudo 运行${NC}"
+    sleep 2
+fi
 
 # 启动横幅
 clear
@@ -62,6 +80,7 @@ show_menu() {
     echo "11. XP(小皮)面板安装"
     echo "12. bin456789系统DD"
     echo "13. 应用商店(1p-apps)"
+    echo "14. 工具扩展(报告/加固/测速/定时任务/清理/端口)"
     echo "q. 退出"
 }
 
@@ -135,6 +154,7 @@ do
     11) xppanel_menu ;;
     12) xitong_menu ;;
     13) appstore_run ;;
+    14) extra_run ;;
     q|quit)
         echo -e "${GREEN}已退出${NC}"
         exit 0
