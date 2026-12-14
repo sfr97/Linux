@@ -1,0 +1,42 @@
+# Linux 仓镜像同步流水线（全程在 cnb 内运行）
+# 作用：cnb main 有更新时，把 main 同步推送到 Gitee / GitCode 镜像仓。
+# 令牌存于密钥仓库 sfr97/appstore-secrets/mirror.yml，通过 imports 注入，不进本仓库。
+
+main:
+  # 每次推送 main 时自动同步到 Gitee / GitCode
+  push:
+    - imports:
+        - https://cnb.cool/sfr97/appstore-secrets/-/blob/main/mirror.yml
+      name: mirror-sync
+      stages:
+        - name: 同步 main 到 Gitee / GitCode
+          image: python:3.12-slim
+          script:
+            - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null 2>&1
+            - |
+              set -e
+              git remote remove gitee 2>/dev/null || true
+              git remote remove gitcode 2>/dev/null || true
+              git remote add gitee https://fr97:${GITEE_TOKEN}@gitee.com/fr97/Linux.git
+              git remote add gitcode https://fr97:${GITCODE_TOKEN}@gitcode.com/fr97/Linux.git
+              git push --force gitee HEAD:main
+              git push --force gitcode HEAD:main
+
+  # 页面手动触发：仓库「云原生构建」页面选择 web_trigger_update 即可立即同步一次
+  web_trigger_update:
+    - imports:
+        - https://cnb.cool/sfr97/appstore-secrets/-/blob/main/mirror.yml
+      name: mirror-sync
+      stages:
+        - name: 同步 main 到 Gitee / GitCode
+          image: python:3.12-slim
+          script:
+            - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null 2>&1
+            - |
+              set -e
+              git remote remove gitee 2>/dev/null || true
+              git remote remove gitcode 2>/dev/null || true
+              git remote add gitee https://fr97:${GITEE_TOKEN}@gitee.com/fr97/Linux.git
+              git remote add gitcode https://fr97:${GITCODE_TOKEN}@gitcode.com/fr97/Linux.git
+              git push --force gitee HEAD:main
+              git push --force gitcode HEAD:main
