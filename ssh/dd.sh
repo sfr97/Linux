@@ -1,14 +1,19 @@
 # 用途：bin456789 系统 DD 重装菜单（各发行版直装 / Windows）
 # -*- dd 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
 
-# 测速选最快源：参数为多个 URL，输出最快 URL（字节/秒最大），全失败输出空
+# 测速选最快源：参数为多个 URL，逐源打印速度到 stderr，输出最快 URL（字节/秒最大），全失败输出空
 pick_fastest_url() {
-    local best="" best_speed=0 sp url
+    local best="" best_speed=0 sp url kb
     for url in "$@"; do
         [ -z "$url" ] && continue
         sp=$(curl -s -o /dev/null --connect-timeout 5 --max-time 8 --range 0-2097151 -w '%{speed_download}' "$url" 2>/dev/null)
         sp=${sp%.*}
-        [ -z "$sp" ] && continue
+        if [ -z "$sp" ]; then
+            echo "✗ 不可用：$url" >&2
+            continue
+        fi
+        kb=$((sp/1024))
+        printf '✓ %8s KB/s  %s\n' "$kb" "$url" >&2
         if [ "$sp" -gt "$best_speed" ] 2>/dev/null; then
             best_speed=$sp; best=$url
         fi
