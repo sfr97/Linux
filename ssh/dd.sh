@@ -1,23 +1,51 @@
 # 用途：bin456789 系统 DD 重装菜单（各发行版直装 / Windows）
 # -*- dd 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
 
-# 测速选最快源：参数为多个 URL，逐源打印速度到 stderr，输出最快 URL（字节/秒最大），全失败输出空
+# 域名 -> 中文标签
+tag_of() {
+    case "$1" in
+        *gitcode.com*) echo "GitCode" ;;
+        *qzyun.net*) echo "qzyun" ;;
+        *tuna.tsinghua.edu.cn*) echo "清华" ;;
+        *nju.edu.cn*) echo "南大" ;;
+        *sjtug.sjtu.edu.cn*) echo "上交" ;;
+        *bfsu.edu.cn*) echo "北外" ;;
+        *iscas.ac.cn*) echo "中科院" ;;
+        *nchc.org.tw*) echo "NCHC台" ;;
+        *twds.com.tw*) echo "TWDS台" ;;
+        *hashy0917.net*) echo "hashy日" ;;
+        *ircam.fr*) echo "Ircam法" ;;
+        *accum.se*) echo "ACCUM瑞典" ;;
+        *pan.cdn.ad*) echo "CDN" ;;
+        *cloud-images.ubuntu.com*) echo "Ubuntu官方" ;;
+        *cloud.debian.org*) echo "Debian官方" ;;
+        *) echo "镜像" ;;
+    esac
+}
+
+# 测速选最快源：参数为多个 URL，逐源打印 域名+KB/s+标签 到 stderr，输出最快 URL（字节/秒最大），全失败输出空
 pick_fastest_url() {
-    local best="" best_speed=0 sp url kb
+    local best="" best_speed=0 sp url host tag kb
     for url in "$@"; do
         [ -z "$url" ] && continue
         sp=$(curl -s -o /dev/null --connect-timeout 5 --max-time 8 --range 0-2097151 -w '%{speed_download}' "$url" 2>/dev/null)
         sp=${sp%.*}
+        host=${url#https://}; host=${host#http://}; host=${host%%/*}
+        tag=$(tag_of "$host")
         if [ -z "$sp" ]; then
-            echo "✗ 不可用：$url" >&2
+            printf '  %-30s    0 KB/s  %s\n' "$host" "$tag" >&2
             continue
         fi
         kb=$((sp/1024))
-        printf '✓ %8s KB/s  %s\n' "$kb" "$url" >&2
+        printf '  %-30s %6s KB/s  %s\n' "$host" "$kb" "$tag" >&2
         if [ "$sp" -gt "$best_speed" ] 2>/dev/null; then
             best_speed=$sp; best=$url
         fi
     done
+    if [ -n "$best" ]; then
+        host=${best#https://}; host=${host#http://}; host=${host%%/*}
+        printf '**** 使用镜像 %s（%s KB/S）%s ****\n' "$(echo "$host" | tr 'a-z' 'A-Z')" "$((best_speed/1024))" "$(tag_of "$host")" >&2
+    fi
     echo "$best"
 }
 
@@ -246,9 +274,8 @@ xitong_menu() {
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
                         mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
-                        echo "正在测速云镜像源（$rgn 范围），自动选择最快..."
+                        echo "**** 镜像测速中，自动选择最快的源（SPEED TEST）****"
                         img=$(pick_fastest_url "${cands_f[@]}")
-                        [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
                     fi
                 fi
                 if [ -n "$img" ]; then
@@ -464,9 +491,8 @@ xitong_menu() {
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
                         mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
-                        echo "正在测速云镜像源（$rgn 范围），自动选择最快..."
+                        echo "**** 镜像测速中，自动选择最快的源（SPEED TEST）****"
                         img=$(pick_fastest_url "${cands_f[@]}")
-                        [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
                     fi
                 fi
                 if [ -n "$img" ]; then
