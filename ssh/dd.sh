@@ -77,12 +77,13 @@ xitong_menu() {
                     6) u_ver=26.10 ;;
                 esac
 
-                # 安装方式：传统安装 / GitCode 云镜像 DD
+                # 安装方式：传统安装 / GitCode 云镜像 DD / 自定义云镜像直链
                 gitcode_img=""
                 echo ""
                 echo "================ 安装方式 ================"
                 echo "1. 传统安装（默认，自动选国内源）"
                 echo "2. 云镜像 DD（GitCode 直链 cloudimg）"
+                echo "3. 自定义云镜像直链（粘贴 .img / .qcow2 链接）"
                 read -p "请选择 [回车默认1]：" inst_mode
                 if [ "$inst_mode" = "2" ]; then
                     case $u_ver in
@@ -93,6 +94,18 @@ xitong_menu() {
                         26.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img" ;;
                         *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
                     esac
+                elif [ "$inst_mode" = "3" ]; then
+                    while true; do
+                        read -p "请输入云镜像直链（http/https，q 返回）：" cust_img
+                        [ "$cust_img" = "q" ] && break
+                        if [[ "$cust_img" =~ ^https?:// ]]; then
+                            gitcode_img="$cust_img"
+                            echo -e "\033[32m✅ 已使用自定义云镜像：$cust_img\033[0m"
+                            break
+                        else
+                            echo -e "\033[31m❌ 链接必须以 http:// 或 https:// 开头，请重输\033[0m"
+                        fi
+                    done
                 fi
 
                 while true; do
@@ -300,12 +313,13 @@ xitong_menu() {
                     5) d_ver=13 ;;
                 esac
 
-                # 安装方式：传统安装 / GitCode 云镜像 DD
+                # 安装方式：传统安装 / GitCode 云镜像 DD / 自定义云镜像直链
                 gitcode_img=""
                 echo ""
                 echo "================ 安装方式 ================"
                 echo "1. 传统安装（默认，自动选国内源）"
                 echo "2. 云镜像 DD（GitCode 直链 nocloud qcow2）"
+                echo "3. 自定义云镜像直链（粘贴 .img / .qcow2 链接）"
                 read -p "请选择 [回车默认1]：" inst_mode
                 if [ "$inst_mode" = "2" ]; then
                     case $d_ver in
@@ -314,6 +328,18 @@ xitong_menu() {
                         13) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2" ;;
                         *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
                     esac
+                elif [ "$inst_mode" = "3" ]; then
+                    while true; do
+                        read -p "请输入云镜像直链（http/https，q 返回）：" cust_img
+                        [ "$cust_img" = "q" ] && break
+                        if [[ "$cust_img" =~ ^https?:// ]]; then
+                            gitcode_img="$cust_img"
+                            echo -e "\033[32m✅ 已使用自定义云镜像：$cust_img\033[0m"
+                            break
+                        else
+                            echo -e "\033[31m❌ 链接必须以 http:// 或 https:// 开头，请重输\033[0m"
+                        fi
+                    done
                 fi
 
                 while true; do
