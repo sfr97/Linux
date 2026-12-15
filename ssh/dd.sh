@@ -103,7 +103,46 @@ ubuntu_cloud_flow() {
         fi
         pwd_arg="--password '$user_pwd'"
     else
-        read -p "请输入SSH公钥：" ssh_key
+        while true; do
+            echo ""
+            echo "---------------- SSH 公钥设置 ----------------"
+            echo "支持以下格式："
+            echo "  1. 直接粘贴公钥字符串"
+            echo "     ssh-rsa AAAAB3NzaC1yc2EAAA..."
+            echo "     ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..."
+            echo "     ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAA..."
+            echo "  2. 公钥文件直链"
+            echo "     http://example.com/id_rsa.pub"
+            echo "     https://example.com/id_rsa.pub"
+            echo "  3. 从代码托管平台获取"
+            echo "     github:your_username"
+            echo "     gitlab:your_username"
+            echo "  4. 直接输入 GitHub 用户名（自动识别）"
+            echo "     例如: haha → 自动转换为 github:haha"
+            echo "------------------------------------------------"
+            echo -e "\033[31m输入 q 或 0 返回上一级菜单\033[0m"
+            echo "------------------------------------------------"
+            read -p "请输入SSH公钥：" ssh_key
+            if [ "$ssh_key" = "q" ] || [ "$ssh_key" = "0" ]; then
+                echo -e "\033[33m⏭️  已取消，返回上一级菜单\033[0m"
+                return
+            fi
+            if [ -z "$ssh_key" ]; then
+                echo -e "\033[31m❌ 公钥不能为空！请重新输入\033[0m"
+                read -p "按回车重新输入..."
+                continue
+            fi
+            if [[ "$ssh_key" =~ ^[a-zA-Z0-9-]+$ ]]; then
+                ssh_key="github:$ssh_key"
+                echo -e "\033[32m✅ 自动识别为 GitHub 用户名，已转换为：$ssh_key\033[0m"
+            fi
+            if [[ "$ssh_key" =~ ^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp|http://|https://|github:|gitlab:) ]]; then
+                break
+            else
+                echo -e "\033[31m❌ 无效的公钥格式！\033[0m"
+                read -p "按回车重新输入..."
+            fi
+        done
         ssh_key_arg="--ssh-key \"$ssh_key\""
     fi
 
@@ -198,7 +237,46 @@ debian_cloud_flow() {
         fi
         pwd_arg="--password '$user_pwd'"
     else
-        read -p "请输入SSH公钥：" ssh_key
+        while true; do
+            echo ""
+            echo "---------------- SSH 公钥设置 ----------------"
+            echo "支持以下格式："
+            echo "  1. 直接粘贴公钥字符串"
+            echo "     ssh-rsa AAAAB3NzaC1yc2EAAA..."
+            echo "     ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..."
+            echo "     ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAA..."
+            echo "  2. 公钥文件直链"
+            echo "     http://example.com/id_rsa.pub"
+            echo "     https://example.com/id_rsa.pub"
+            echo "  3. 从代码托管平台获取"
+            echo "     github:your_username"
+            echo "     gitlab:your_username"
+            echo "  4. 直接输入 GitHub 用户名（自动识别）"
+            echo "     例如: haha → 自动转换为 github:haha"
+            echo "------------------------------------------------"
+            echo -e "\033[31m输入 q 或 0 返回上一级菜单\033[0m"
+            echo "------------------------------------------------"
+            read -p "请输入SSH公钥：" ssh_key
+            if [ "$ssh_key" = "q" ] || [ "$ssh_key" = "0" ]; then
+                echo -e "\033[33m⏭️  已取消，返回上一级菜单\033[0m"
+                return
+            fi
+            if [ -z "$ssh_key" ]; then
+                echo -e "\033[31m❌ 公钥不能为空！请重新输入\033[0m"
+                read -p "按回车重新输入..."
+                continue
+            fi
+            if [[ "$ssh_key" =~ ^[a-zA-Z0-9-]+$ ]]; then
+                ssh_key="github:$ssh_key"
+                echo -e "\033[32m✅ 自动识别为 GitHub 用户名，已转换为：$ssh_key\033[0m"
+            fi
+            if [[ "$ssh_key" =~ ^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp|http://|https://|github:|gitlab:) ]]; then
+                break
+            else
+                echo -e "\033[31m❌ 无效的公钥格式！\033[0m"
+                read -p "按回车重新输入..."
+            fi
+        done
         ssh_key_arg="--ssh-key \"$ssh_key\""
     fi
 
