@@ -2,10 +2,10 @@
 # 小宋Linux工具箱 主入口
 # 各功能模块位于 ssh/ 目录，由本脚本统一 source
 
-# 模块多源：cnb 主源，gitee / gitcode 备用，依次回退
+# 模块多源：gitee 主源（更新及时），cnb / gitcode 备用，依次回退
 RAW_BASES=(
-    "https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
     "https://gitee.com/fr97/linux/raw/main/ssh"
+    "https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
     "https://gitcode.com/fr97/Linux/raw/main/ssh"
 )
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
