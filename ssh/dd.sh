@@ -59,7 +59,7 @@ filter_cands() {
         if [ "$region" = "all" ]; then echo "$u"; continue; fi
         keep=0
         case "$u" in
-            *gitcode.com*|*pan.qzyun.net*|*mirrors.tuna.tsinghua.edu.cn*|*mirrors.nju.edu.cn*|*mirrors.sjtug.sjtu.edu.cn*|*mirrors.bfsu.edu.cn*|*mirrors.iscas.ac.cn*) keep=1 ;;
+            *mirrors.tuna.tsinghua.edu.cn*|*mirrors.nju.edu.cn*|*mirrors.sjtug.sjtu.edu.cn*|*mirrors.bfsu.edu.cn*|*mirrors.iscas.ac.cn*) keep=1 ;;
         esac
         if [ "$region" = "dom" ] && [ "$keep" = "1" ]; then echo "$u"; continue; fi
         if [ "$region" = "intl" ] && [ "$keep" = "0" ]; then echo "$u"; fi
@@ -265,7 +265,7 @@ xitong_menu() {
 
                 # ========== 构建并执行命令（传统安装，可选测速云镜像） ==========
                 img=""
-                echo "1. 国内测速安装云镜像  2. 国外测速安装云镜像  3. 传统 netinstall [回车默认3]"
+                echo "1. 国内测速安装云镜像  2. 国外测速安装云镜像  3. 传统 netinstall  4. 自定义网盘源 [回车默认3]"
                 read -p "请选择 [回车默认3]：" inst_opt
                 [ -z "$inst_opt" ] && inst_opt=3
                 if [ "$inst_opt" = "1" ] || [ "$inst_opt" = "2" ]; then
@@ -276,6 +276,17 @@ xitong_menu() {
                         mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
                         echo "**** 镜像测速中，自动选择最快的源（SPEED TEST）****"
                         img=$(pick_fastest_url "${cands_f[@]}")
+                    fi
+                elif [ "$inst_opt" = "4" ]; then
+                    pair=$(custom_ubuntu_urls "$u_ver")
+                    if [ -n "$pair" ]; then
+                        IFS='|' read -r -a items <<< "$pair"
+                        echo "自定义网盘源（直接选用，不测速）："
+                        n=0
+                        for ((i=0;i<${#items[@]};i+=2)); do n=$((i/2+1)); echo "$n. ${items[$i]}  ${items[$i+1]}"; done
+                        read -p "请选择编号：" sel
+                        for ((i=0;i<${#items[@]};i+=2)); do n=$((i/2+1)); [ "$sel" = "$n" ] && img=${items[$i+1]}; done
+                        [ -n "$img" ] && echo "✅ 使用自定义源：$img"
                     fi
                 fi
                 if [ -n "$img" ]; then
@@ -482,7 +493,7 @@ xitong_menu() {
 
                 # ========== 构建并执行命令（传统安装，可选测速云镜像） ==========
                 img=""
-                echo "1. 国内测速安装云镜像  2. 国外测速安装云镜像  3. 传统 netinstall [回车默认3]"
+                echo "1. 国内测速安装云镜像  2. 国外测速安装云镜像  3. 传统 netinstall  4. 自定义网盘源 [回车默认3]"
                 read -p "请选择 [回车默认3]：" inst_opt
                 [ -z "$inst_opt" ] && inst_opt=3
                 if [ "$inst_opt" = "1" ] || [ "$inst_opt" = "2" ]; then
@@ -493,6 +504,17 @@ xitong_menu() {
                         mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
                         echo "**** 镜像测速中，自动选择最快的源（SPEED TEST）****"
                         img=$(pick_fastest_url "${cands_f[@]}")
+                    fi
+                elif [ "$inst_opt" = "4" ]; then
+                    pair=$(custom_debian_urls "$d_ver")
+                    if [ -n "$pair" ]; then
+                        IFS='|' read -r -a items <<< "$pair"
+                        echo "自定义网盘源（直接选用，不测速）："
+                        n=0
+                        for ((i=0;i<${#items[@]};i+=2)); do n=$((i/2+1)); echo "$n. ${items[$i]}  ${items[$i+1]}"; done
+                        read -p "请选择编号：" sel
+                        for ((i=0;i<${#items[@]};i+=2)); do n=$((i/2+1)); [ "$sel" = "$n" ] && img=${items[$i+1]}; done
+                        [ -n "$img" ] && echo "✅ 使用自定义源：$img"
                     fi
                 fi
                 if [ -n "$img" ]; then
