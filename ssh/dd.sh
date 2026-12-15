@@ -49,8 +49,7 @@ ubuntu_cloud_flow() {
     if [ -z "$pair" ]; then
         echo "⚠️ 该版本无云镜像，返回"; return
     fi
-    IFS='|' read -r gsrc cdsrc <<< "$pair"
-    cands=("$gsrc" "$cdsrc")
+    IFS='|' read -r -a cands <<< "$pair"
 
     echo ""
     echo "正在测速云镜像源（GitCode 国内 / 境外 CDN），自动选择最快..."
@@ -173,8 +172,7 @@ debian_cloud_flow() {
     if [ -z "$pair" ]; then
         echo "⚠️ 该版本无云镜像，返回"; return
     fi
-    IFS='|' read -r gsrc cdsrc <<< "$pair"
-    cands=("$gsrc" "$cdsrc")
+    IFS='|' read -r -a cands <<< "$pair"
 
     echo ""
     echo "正在测速云镜像源（GitCode 国内 / 境外 CDN），自动选择最快..."
