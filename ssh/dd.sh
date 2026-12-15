@@ -1,7 +1,22 @@
 # 用途：bin456789 系统 DD 重装菜单（各发行版直装 / Windows）
 # -*- dd 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
 
-# ===== 顶层云镜像直达流程：ubuntu_cloud_flow <gitcode|cdn> =====
+# 测速选最快源：参数为多个 URL，输出最快 URL（字节/秒最大），全失败输出空
+pick_fastest_url() {
+    local best="" best_speed=0 sp url
+    for url in "$@"; do
+        [ -z "$url" ] && continue
+        sp=$(curl -s -o /dev/null --connect-timeout 5 --max-time 8 --range 0-2097151 -w '%{speed_download}' "$url" 2>/dev/null)
+        sp=${sp%.*}
+        [ -z "$sp" ] && continue
+        if [ "$sp" -gt "$best_speed" ] 2>/dev/null; then
+            best_speed=$sp; best=$url
+        fi
+    done
+    echo "$best"
+}
+
+# ===== 顶层云镜像直达流程：ubuntu_cloud_flow（自动测速选最快源）=====
 ubuntu_cloud_flow() {
     local preset="$1"
     clear
@@ -31,26 +46,39 @@ ubuntu_cloud_flow() {
         *) echo -e "\033[31m❌ 输入错误\033[0m"; return ;;
     esac
 
-    img=""
-    if [ "$preset" = "cdn" ]; then
-        case $u_ver in
-            18.04) img="https://pan.cdn.ad/f/anmq0S1/bionic-server-cloudimg-amd64.img" ;;
-            20.04) img="https://pan.cdn.ad/f/DbaV2C3/focal-server-cloudimg-amd64.img" ;;
-            22.04) img="https://pan.cdn.ad/f/2GDwmHV/jammy-server-cloudimg-amd64.img" ;;
-            24.04) img="https://pan.cdn.ad/f/gBZV0sX/noble-server-cloudimg-amd64.img" ;;
-            26.04) img="https://pan.cdn.ad/f/jZ011cb/resolute-server-cloudimg-amd64.img" ;;
-            *) echo "⚠️ 该版本无境外CDN云镜像，返回"; return ;;
-        esac
-    else
-        case $u_ver in
-            18.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img" ;;
-            20.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img" ;;
-            22.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img" ;;
-            24.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img" ;;
-            26.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img" ;;
-            *) echo "⚠️ 该版本无 GitCode 云镜像，返回"; return ;;
-        esac
+    # 候选源：GitCode 国内 + 境外 CDN，测速自动选最快
+    cands=()
+    case $u_ver in
+        18.04) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img"
+            "https://pan.cdn.ad/f/anmq0S1/bionic-server-cloudimg-amd64.img"
+        ) ;;
+        20.04) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img"
+            "https://pan.cdn.ad/f/DbaV2C3/focal-server-cloudimg-amd64.img"
+        ) ;;
+        22.04) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img"
+            "https://pan.cdn.ad/f/2GDwmHV/jammy-server-cloudimg-amd64.img"
+        ) ;;
+        24.04) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img"
+            "https://pan.cdn.ad/f/gBZV0sX/noble-server-cloudimg-amd64.img"
+        ) ;;
+        26.04) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img"
+            "https://pan.cdn.ad/f/jZ011cb/resolute-server-cloudimg-amd64.img"
+        ) ;;
+        *) echo "⚠️ 该版本无云镜像，返回"; return ;;
+    esac
+
+    echo ""
+    echo "正在测速云镜像源（GitCode 国内 / 境外 CDN），自动选择最快..."
+    img=$(pick_fastest_url "${cands[@]}")
+    if [ -z "$img" ]; then
+        echo -e "\033[31m❌ 无可用云镜像源，返回\033[0m"; return
     fi
+    echo -e "\033[32m✅ 使用最快源：$img\033[0m"
 
     while true; do
         read -p "请输入SSH端口 [回车默认22]：" ssh_port
@@ -121,22 +149,31 @@ debian_cloud_flow() {
         *) echo -e "\033[31m❌ 输入错误\033[0m"; return ;;
     esac
 
-    img=""
-    if [ "$preset" = "cdn" ]; then
-        case $d_ver in
-            11) img="https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2" ;;
-            12) img="https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2" ;;
-            13) img="https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2" ;;
-            *) echo "⚠️ 该版本无境外CDN云镜像，返回"; return ;;
-        esac
-    else
-        case $d_ver in
-            11) img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2" ;;
-            12) img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2" ;;
-            13) img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2" ;;
-            *) echo "⚠️ 该版本无 GitCode 云镜像，返回"; return ;;
-        esac
+    # 候选源：GitCode 国内 + 境外 CDN，测速自动选最快
+    cands=()
+    case $d_ver in
+        11) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2"
+            "https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2"
+        ) ;;
+        12) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2"
+            "https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2"
+        ) ;;
+        13) cands=(
+            "https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2"
+            "https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2"
+        ) ;;
+        *) echo "⚠️ 该版本无云镜像，返回"; return ;;
+    esac
+
+    echo ""
+    echo "正在测速云镜像源（GitCode 国内 / 境外 CDN），自动选择最快..."
+    img=$(pick_fastest_url "${cands[@]}")
+    if [ -z "$img" ]; then
+        echo -e "\033[31m❌ 无可用云镜像源，返回\033[0m"; return
     fi
+    echo -e "\033[32m✅ 使用最快源：$img\033[0m"
 
     while true; do
         read -p "请输入SSH端口 [回车默认22]：" ssh_port
@@ -201,10 +238,8 @@ xitong_menu() {
         echo "9. 安装 飞牛系统 FNOS"
         echo "10. 安装 Win 系统"
         echo "11. 自定义 DD Win 系统"
-        echo "12. Ubuntu 云镜像（GitCode 国内）"
-        echo "13. Ubuntu 云镜像（境外 CDN）"
-        echo "14. Debian 云镜像（GitCode 国内）"
-        echo "15. Debian 云镜像（境外 CDN）"
+        echo "12. Ubuntu 云镜像（自动测速选最快源）"
+        echo "13. Debian 云镜像（自动测速选最快源）"
         echo "q. 返回主菜单"
         echo "========================================="
         read -p "请选择操作 [回车返回/q退出]：" opt
@@ -1175,16 +1210,10 @@ xitong_menu() {
                 ;;
 
             12)
-                ubuntu_cloud_flow gitcode
+                ubuntu_cloud_flow
                 ;;
             13)
-                ubuntu_cloud_flow cdn
-                ;;
-            14)
-                debian_cloud_flow gitcode
-                ;;
-            15)
-                debian_cloud_flow cdn
+                debian_cloud_flow
                 ;;
 
             *)
