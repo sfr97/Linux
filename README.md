@@ -4,11 +4,17 @@
 
 ## 一键运行
 
+主源 gitee，cnb 备用：
+
+```bash
+bash <(curl -fsSL https://gitee.com/fr97/linux/raw/main/Linux.sh)
+```
+
 ```bash
 bash <(curl -fsSL https://cnb.cool/sfr97/Linux/-/git/raw/main/Linux.sh)
 ```
 
-主入口 `Linux.sh` 优先加载本地 `ssh/` 模块，缺失时自动从 cnb 拉取在线模块。
+主入口 `Linux.sh` 优先加载本地 `ssh/` 模块，缺失时自动从多源拉取在线模块。
 
 ## 目录结构
 
@@ -23,10 +29,15 @@ bash <(curl -fsSL https://cnb.cool/sfr97/Linux/-/git/raw/main/Linux.sh)
 - `ssh/mirror.sh`：换源 / 镜像管理
 - `ssh/panels.sh`：面板安装
 - `ssh/scripts.sh`：常用辅助脚本集合
+- `ssh/cloudimg.sh`：云镜像链接配置（改镜像地址只改本文件，GitCode 国内 / qzyun 国内 / 境外 CDN）
 - `ssh/dd.sh`：DD / 重装系统菜单（Ubuntu、Debian、CentOS Stream、Alpine、OpenCloudOS、Alibaba、TencentOS、Windows 等）
 - `ssh/reinstall.sh`：重装系统后端脚本
 - `ssh/Geekbench.sh`、`ssh/nodequality.sh`、`ssh/goecs.sh`：跑分 / 测评工具
 
+## 云镜像 DD
+
+顶层菜单 `12. Ubuntu 云镜像`、`13. Debian 云镜像`：选版本后自动对多个源测速，选用最快的 cloudimg / nocloud 镜像，支持自定义 SSH 端口、密码或 SSH 公钥登录。镜像地址集中在 `ssh/cloudimg.sh`，增删源只改该文件。
+
 ## 镜像同步
 
-main 分支推送后，由 cnb 流水线自动同步到 Gitee / GitCode 镜像仓。
+main 分支推送后，由 cnb 流水线自动同步到 Gitee / GitCode / GitHub 镜像仓。
