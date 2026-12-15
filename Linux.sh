@@ -32,7 +32,7 @@ load_module() {
 
 # 公共模块 + 功能模块
 load_module common
-for m in sys network disk scripts optimize docker mirror panels dd extra; do
+for m in sys network disk scripts optimize docker mirror panels cloudimg dd extra; do
     load_module "$m"
 done
 [ -n "$_MOD_TMP" ] && trap 'rm -rf "$_MOD_TMP"' EXIT

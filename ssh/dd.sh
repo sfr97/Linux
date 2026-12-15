@@ -44,31 +44,13 @@ ubuntu_cloud_flow() {
         *) echo -e "\033[31m❌ 输入错误\033[0m"; return ;;
     esac
 
-    # 候选源：GitCode 国内 + 境外 CDN，测速自动选最快
-    cands=()
-    case $u_ver in
-        18.04) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img"
-            "https://pan.cdn.ad/f/anmq0S1/bionic-server-cloudimg-amd64.img"
-        ) ;;
-        20.04) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img"
-            "https://pan.cdn.ad/f/DbaV2C3/focal-server-cloudimg-amd64.img"
-        ) ;;
-        22.04) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img"
-            "https://pan.cdn.ad/f/2GDwmHV/jammy-server-cloudimg-amd64.img"
-        ) ;;
-        24.04) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img"
-            "https://pan.cdn.ad/f/gBZV0sX/noble-server-cloudimg-amd64.img"
-        ) ;;
-        26.04) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img"
-            "https://pan.cdn.ad/f/jZ011cb/resolute-server-cloudimg-amd64.img"
-        ) ;;
-        *) echo "⚠️ 该版本无云镜像，返回"; return ;;
-    esac
+    # 候选源取自 ssh/cloudimg.sh，测速自动选最快
+    pair=$(ubuntu_cloud_urls "$u_ver")
+    if [ -z "$pair" ]; then
+        echo "⚠️ 该版本无云镜像，返回"; return
+    fi
+    IFS='|' read -r gsrc cdsrc <<< "$pair"
+    cands=("$gsrc" "$cdsrc")
 
     echo ""
     echo "正在测速云镜像源（GitCode 国内 / 境外 CDN），自动选择最快..."
@@ -186,23 +168,13 @@ debian_cloud_flow() {
         *) echo -e "\033[31m❌ 输入错误\033[0m"; return ;;
     esac
 
-    # 候选源：GitCode 国内 + 境外 CDN，测速自动选最快
-    cands=()
-    case $d_ver in
-        11) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2"
-            "https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2"
-        ) ;;
-        12) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2"
-            "https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2"
-        ) ;;
-        13) cands=(
-            "https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2"
-            "https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2"
-        ) ;;
-        *) echo "⚠️ 该版本无云镜像，返回"; return ;;
-    esac
+    # 候选源取自 ssh/cloudimg.sh，测速自动选最快
+    pair=$(debian_cloud_urls "$d_ver")
+    if [ -z "$pair" ]; then
+        echo "⚠️ 该版本无云镜像，返回"; return
+    fi
+    IFS='|' read -r gsrc cdsrc <<< "$pair"
+    cands=("$gsrc" "$cdsrc")
 
     echo ""
     echo "正在测速云镜像源（GitCode 国内 / 境外 CDN），自动选择最快..."
