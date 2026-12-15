@@ -88,14 +88,32 @@ xitong_menu() {
                 read -p "请选择 [回车默认1/q返回]：" inst_mode
                 [ "$inst_mode" = "q" ] && continue
                 if [ "$inst_mode" = "2" ]; then
-                    case $u_ver in
-                        18.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img" ;;
-                        20.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img" ;;
-                        22.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img" ;;
-                        24.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img" ;;
-                        26.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img" ;;
-                        *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
-                    esac
+                    echo ""
+                    echo "---- 云镜像下载源 ----"
+                    echo "1. GitCode（国内直链，默认）"
+                    echo "2. 境外 CDN（海外/台湾机器更快）"
+                    echo "q. 返回上一级菜单"
+                    read -p "请选择 [回车默认1/q返回]：" img_src
+                    [ "$img_src" = "q" ] && continue
+                    if [ "$img_src" = "2" ]; then
+                        case $u_ver in
+                            18.04) gitcode_img="https://pan.cdn.ad/f/anmq0S1/bionic-server-cloudimg-amd64.img" ;;
+                            20.04) gitcode_img="https://pan.cdn.ad/f/DbaV2C3/focal-server-cloudimg-amd64.img" ;;
+                            22.04) gitcode_img="https://pan.cdn.ad/f/2GDwmHV/jammy-server-cloudimg-amd64.img" ;;
+                            24.04) gitcode_img="https://pan.cdn.ad/f/gBZV0sX/noble-server-cloudimg-amd64.img" ;;
+                            26.04) gitcode_img="https://pan.cdn.ad/f/jZ011cb/resolute-server-cloudimg-amd64.img" ;;
+                            *) echo "⚠️ 该版本无境外CDN云镜像，回退传统安装"; gitcode_img="" ;;
+                        esac
+                    else
+                        case $u_ver in
+                            18.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img" ;;
+                            20.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img" ;;
+                            22.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img" ;;
+                            24.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img" ;;
+                            26.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img" ;;
+                            *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
+                        esac
+                    fi
                 elif [ "$inst_mode" = "3" ]; then
                     while true; do
                         read -p "请输入云镜像直链（http/https，q 返回）：" cust_img
