@@ -1,6 +1,188 @@
 # 用途：bin456789 系统 DD 重装菜单（各发行版直装 / Windows）
 # -*- dd 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
 
+# ===== 顶层云镜像直达流程：ubuntu_cloud_flow <gitcode|cdn> =====
+ubuntu_cloud_flow() {
+    local preset="$1"
+    clear
+    if [ ! -f "reinstall.sh" ]; then
+        echo "❌ 错误：未找到 reinstall.sh，请先执行 1 下载脚本！"
+        read -p "按回车返回..."
+        return
+    fi
+    echo "================ Ubuntu 云镜像版本 ================"
+    echo "1. Ubuntu 18.04"
+    echo "2. Ubuntu 20.04"
+    echo "3. Ubuntu 22.04"
+    echo "4. Ubuntu 24.04"
+    echo -e "\033[31m5. Ubuntu 26.04 (默认)\033[0m"
+    echo "6. Ubuntu 26.10"
+    echo "q. 返回上一级菜单"
+    read -p "请选择版本 [回车默认5/q返回]：" ver
+    [ "$ver" = "q" ] && return
+    [ -z "$ver" ] && ver=5
+    case $ver in
+        1) u_ver=18.04 ;;
+        2) u_ver=20.04 ;;
+        3) u_ver=22.04 ;;
+        4) u_ver=24.04 ;;
+        5) u_ver=26.04 ;;
+        6) u_ver=26.10 ;;
+        *) echo -e "\033[31m❌ 输入错误\033[0m"; return ;;
+    esac
+
+    img=""
+    if [ "$preset" = "cdn" ]; then
+        case $u_ver in
+            18.04) img="https://pan.cdn.ad/f/anmq0S1/bionic-server-cloudimg-amd64.img" ;;
+            20.04) img="https://pan.cdn.ad/f/DbaV2C3/focal-server-cloudimg-amd64.img" ;;
+            22.04) img="https://pan.cdn.ad/f/2GDwmHV/jammy-server-cloudimg-amd64.img" ;;
+            24.04) img="https://pan.cdn.ad/f/gBZV0sX/noble-server-cloudimg-amd64.img" ;;
+            26.04) img="https://pan.cdn.ad/f/jZ011cb/resolute-server-cloudimg-amd64.img" ;;
+            *) echo "⚠️ 该版本无境外CDN云镜像，返回"; return ;;
+        esac
+    else
+        case $u_ver in
+            18.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img" ;;
+            20.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img" ;;
+            22.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img" ;;
+            24.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img" ;;
+            26.04) img="https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img" ;;
+            *) echo "⚠️ 该版本无 GitCode 云镜像，返回"; return ;;
+        esac
+    fi
+
+    while true; do
+        read -p "请输入SSH端口 [回车默认22]：" ssh_port
+        [ -z "$ssh_port" ] && ssh_port=22
+        if [[ "$ssh_port" =~ ^[0-9]+$ ]] && [ "$ssh_port" -ge 1 ] && [ "$ssh_port" -le 65535 ]; then
+            break
+        else
+            echo -e "\033[31m❌ 只能填写数字 1-65535\033[0m"
+        fi
+    done
+
+    echo ""
+    echo "1. 密码登录  2. SSH 公钥登录 [回车默认1]"
+    read -p "请选择 [回车默认1]：" auth_opt
+    [ -z "$auth_opt" ] && auth_opt=1
+    pwd_arg=""; ssh_key_arg=""
+    if [ "$auth_opt" = "1" ]; then
+        read -p "请输入ROOT密码 [回车随机生成]：" user_pwd
+        if [ -z "$user_pwd" ]; then
+            user_pwd=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+            echo -e "\033[32m✅ 已生成随机密码：$user_pwd\033[0m"
+        fi
+        pwd_arg="--password '$user_pwd'"
+    else
+        read -p "请输入SSH公钥：" ssh_key
+        ssh_key_arg="--ssh-key \"$ssh_key\""
+    fi
+
+    cmd="bash reinstall.sh ubuntu $u_ver --ci --img \"$img\" --ssh-port $ssh_port $pwd_arg $ssh_key_arg"
+    echo ""
+    echo "========================================="
+    echo "准备执行安装命令："
+    echo "$cmd"
+    echo "========================================="
+    read -p "确定执行？(回车默认y/q退出)：" confirm
+    [ -z "$confirm" ] && confirm="y"
+    if [ "$confirm" = "y" ]; then
+        eval "$cmd"
+        echo ""
+        echo "✅ 安装准备完成！版本：Ubuntu $u_ver  端口：$ssh_port"
+        read -p "回车重启，0 回滚，q 返回：" opt_final
+        [ "$opt_final" = "0" ] && bash reinstall.sh reset
+        [ "$opt_final" != "q" ] && [ "$opt_final" != "0" ] && reboot
+    fi
+}
+
+# ===== 顶层云镜像直达流程：debian_cloud_flow <gitcode|cdn> =====
+debian_cloud_flow() {
+    local preset="$1"
+    clear
+    if [ ! -f "reinstall.sh" ]; then
+        echo "❌ 错误：未找到 reinstall.sh，请先执行 1 下载脚本！"
+        read -p "按回车返回..."
+        return
+    fi
+    echo "================ Debian 云镜像版本 ================"
+    echo "1. Debian 11"
+    echo "2. Debian 12"
+    echo -e "\033[31m3. Debian 13 (默认)\033[0m"
+    echo "q. 返回上一级菜单"
+    read -p "请选择版本 [回车默认3/q返回]：" ver
+    [ "$ver" = "q" ] && return
+    [ -z "$ver" ] && ver=3
+    case $ver in
+        1) d_ver=11 ;;
+        2) d_ver=12 ;;
+        3) d_ver=13 ;;
+        *) echo -e "\033[31m❌ 输入错误\033[0m"; return ;;
+    esac
+
+    img=""
+    if [ "$preset" = "cdn" ]; then
+        case $d_ver in
+            11) img="https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2" ;;
+            12) img="https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2" ;;
+            13) img="https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2" ;;
+            *) echo "⚠️ 该版本无境外CDN云镜像，返回"; return ;;
+        esac
+    else
+        case $d_ver in
+            11) img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2" ;;
+            12) img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2" ;;
+            13) img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2" ;;
+            *) echo "⚠️ 该版本无 GitCode 云镜像，返回"; return ;;
+        esac
+    fi
+
+    while true; do
+        read -p "请输入SSH端口 [回车默认22]：" ssh_port
+        [ -z "$ssh_port" ] && ssh_port=22
+        if [[ "$ssh_port" =~ ^[0-9]+$ ]] && [ "$ssh_port" -ge 1 ] && [ "$ssh_port" -le 65535 ]; then
+            break
+        else
+            echo -e "\033[31m❌ 只能填写数字 1-65535\033[0m"
+        fi
+    done
+
+    echo ""
+    echo "1. 密码登录  2. SSH 公钥登录 [回车默认1]"
+    read -p "请选择 [回车默认1]：" auth_opt
+    [ -z "$auth_opt" ] && auth_opt=1
+    pwd_arg=""; ssh_key_arg=""
+    if [ "$auth_opt" = "1" ]; then
+        read -p "请输入ROOT密码 [回车随机生成]：" user_pwd
+        if [ -z "$user_pwd" ]; then
+            user_pwd=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+            echo -e "\033[32m✅ 已生成随机密码：$user_pwd\033[0m"
+        fi
+        pwd_arg="--password '$user_pwd'"
+    else
+        read -p "请输入SSH公钥：" ssh_key
+        ssh_key_arg="--ssh-key \"$ssh_key\""
+    fi
+
+    cmd="bash reinstall.sh debian $d_ver --ci --img \"$img\" --ssh-port $ssh_port $pwd_arg $ssh_key_arg"
+    echo ""
+    echo "========================================="
+    echo "准备执行安装命令："
+    echo "$cmd"
+    echo "========================================="
+    read -p "确定执行？(回车默认y/q退出)：" confirm
+    [ -z "$confirm" ] && confirm="y"
+    if [ "$confirm" = "y" ]; then
+        eval "$cmd"
+        echo ""
+        echo "✅ 安装准备完成！版本：Debian $d_ver  端口：$ssh_port"
+        read -p "回车重启，0 回滚，q 返回：" opt_final
+        [ "$opt_final" = "0" ] && bash reinstall.sh reset
+        [ "$opt_final" != "q" ] && [ "$opt_final" != "0" ] && reboot
+    fi
+}
+
 xitong_menu() {
     while true
     do
@@ -19,6 +201,10 @@ xitong_menu() {
         echo "9. 安装 飞牛系统 FNOS"
         echo "10. 安装 Win 系统"
         echo "11. 自定义 DD Win 系统"
+        echo "12. Ubuntu 云镜像（GitCode 国内）"
+        echo "13. Ubuntu 云镜像（境外 CDN）"
+        echo "14. Debian 云镜像（GitCode 国内）"
+        echo "15. Debian 云镜像（境外 CDN）"
         echo "q. 返回主菜单"
         echo "========================================="
         read -p "请选择操作 [回车返回/q退出]：" opt
@@ -986,6 +1172,19 @@ xitong_menu() {
                         reboot
                     fi
                 fi
+                ;;
+
+            12)
+                ubuntu_cloud_flow gitcode
+                ;;
+            13)
+                ubuntu_cloud_flow cdn
+                ;;
+            14)
+                debian_cloud_flow gitcode
+                ;;
+            15)
+                debian_cloud_flow cdn
                 ;;
 
             *)
