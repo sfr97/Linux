@@ -16,11 +16,11 @@ ubuntu_cloud_urls() {
 }
 
 # Debian nocloud（nocloud-amd64.qcow2）
-# 国内：GitCode / qzyun；境外：CDN / 法国ircam / cloud.debian.org 官方（其余大学站不镜像 nocloud）
+# 国内：GitCode / qzyun；境外：CDN / 法国ircam / 瑞典ACCUM / cloud.debian.org 官方（其余大学站不镜像 nocloud）
 debian_cloud_urls() {
     case "$1" in
-        11) echo "https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2|https://pan.qzyun.net/f/1pOJi1/debian-11-nocloud-amd64.qcow2|https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2|https://mirrors.ircam.fr/debian-cloud/bullseye/latest/debian-11-nocloud-amd64.qcow2|https://cloud.debian.org/images/cloud/bullseye/latest/debian-11-nocloud-amd64.qcow2" ;;
-        12) echo "https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2|https://pan.qzyun.net/f/PmxAI3/debian-12-nocloud-amd64.qcow2|https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2|https://mirrors.ircam.fr/debian-cloud/bookworm/latest/debian-12-nocloud-amd64.qcow2|https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-nocloud-amd64.qcow2" ;;
-        13) echo "https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2|https://pan.qzyun.net/f/rzaAi5/debian-13-nocloud-amd64.qcow2|https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2|https://mirrors.ircam.fr/debian-cloud/trixie/latest/debian-13-nocloud-amd64.qcow2|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-nocloud-amd64.qcow2" ;;
+        11) echo "https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2|https://pan.qzyun.net/f/1pOJi1/debian-11-nocloud-amd64.qcow2|https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2|https://mirrors.ircam.fr/debian-cloud/bullseye/latest/debian-11-nocloud-amd64.qcow2|https://mirror.accum.se/images/cloud/bullseye/latest/debian-11-nocloud-amd64.qcow2|https://cloud.debian.org/images/cloud/bullseye/latest/debian-11-nocloud-amd64.qcow2" ;;
+        12) echo "https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2|https://pan.qzyun.net/f/PmxAI3/debian-12-nocloud-amd64.qcow2|https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2|https://mirrors.ircam.fr/debian-cloud/bookworm/latest/debian-12-nocloud-amd64.qcow2|https://mirror.accum.se/images/cloud/bookworm/latest/debian-12-nocloud-amd64.qcow2|https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-nocloud-amd64.qcow2" ;;
+        13) echo "https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2|https://pan.qzyun.net/f/rzaAi5/debian-13-nocloud-amd64.qcow2|https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2|https://mirrors.ircam.fr/debian-cloud/trixie/latest/debian-13-nocloud-amd64.qcow2|https://mirror.accum.se/images/cloud/trixie/latest/debian-13-nocloud-amd64.qcow2|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-nocloud-amd64.qcow2" ;;
     esac
 }
