@@ -84,7 +84,9 @@ xitong_menu() {
                 echo "1. 传统安装（默认，自动选国内源）"
                 echo "2. 云镜像 DD（GitCode 直链 cloudimg）"
                 echo "3. 自定义云镜像直链（粘贴 .img / .qcow2 链接）"
-                read -p "请选择 [回车默认1]：" inst_mode
+                echo "q. 返回上一级菜单"
+                read -p "请选择 [回车默认1/q返回]：" inst_mode
+                [ "$inst_mode" = "q" ] && continue
                 if [ "$inst_mode" = "2" ]; then
                     case $u_ver in
                         18.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img" ;;
@@ -97,7 +99,7 @@ xitong_menu() {
                 elif [ "$inst_mode" = "3" ]; then
                     while true; do
                         read -p "请输入云镜像直链（http/https，q 返回）：" cust_img
-                        [ "$cust_img" = "q" ] && break
+                        [ "$cust_img" = "q" ] && continue 2
                         if [[ "$cust_img" =~ ^https?:// ]]; then
                             gitcode_img="$cust_img"
                             echo -e "\033[32m✅ 已使用自定义云镜像：$cust_img\033[0m"
@@ -320,7 +322,9 @@ xitong_menu() {
                 echo "1. 传统安装（默认，自动选国内源）"
                 echo "2. 云镜像 DD（GitCode 直链 nocloud qcow2）"
                 echo "3. 自定义云镜像直链（粘贴 .img / .qcow2 链接）"
-                read -p "请选择 [回车默认1]：" inst_mode
+                echo "q. 返回上一级菜单"
+                read -p "请选择 [回车默认1/q返回]：" inst_mode
+                [ "$inst_mode" = "q" ] && continue
                 if [ "$inst_mode" = "2" ]; then
                     case $d_ver in
                         11) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2" ;;
@@ -331,7 +335,7 @@ xitong_menu() {
                 elif [ "$inst_mode" = "3" ]; then
                     while true; do
                         read -p "请输入云镜像直链（http/https，q 返回）：" cust_img
-                        [ "$cust_img" = "q" ] && break
+                        [ "$cust_img" = "q" ] && continue 2
                         if [[ "$cust_img" =~ ^https?:// ]]; then
                             gitcode_img="$cust_img"
                             echo -e "\033[32m✅ 已使用自定义云镜像：$cust_img\033[0m"
