@@ -225,7 +225,7 @@ xitong_menu() {
                     pair=$(ubuntu_cloud_urls "$u_ver")
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
-                        echo "正在测速云镜像源（GitCode/qzyun/清华/南大/CDN/官方），自动选择最快..."
+                        echo "正在测速云镜像源（GitCode/qzyun/清华/南大/上交/北外/中科院/CDN/官方），自动选择最快..."
                         img=$(pick_fastest_url "${cands[@]}")
                         [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
                     fi
@@ -439,7 +439,7 @@ xitong_menu() {
                     pair=$(debian_cloud_urls "$d_ver")
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
-                        echo "正在测速云镜像源（GitCode/qzyun/清华/南大/CDN/官方），自动选择最快..."
+                        echo "正在测速云镜像源（GitCode/qzyun/清华/南大/上交/北外/中科院/CDN/官方），自动选择最快..."
                         img=$(pick_fastest_url "${cands[@]}")
                         [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
                     fi
