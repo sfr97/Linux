@@ -46,7 +46,7 @@ bash <(curl -fsSL https://github.com/sfr97/Linux/raw/main/Linux.sh)
 
 ## 云镜像 DD
 
-顶层菜单 `12. Ubuntu 云镜像`、`13. Debian 云镜像`：选版本后自动对多个源测速，选用最快的 cloudimg / nocloud 镜像，支持自定义 SSH 端口、密码或 SSH 公钥登录。传统安装菜单 `2/3` 在执行前可输入 `y` 同样测速改用云镜像，回车保持 netinstall。镜像地址集中在 `ssh/cloudimg.sh`，增删源只改该文件。
+安装 Ubuntu / Debian 系统（菜单 2 / 3）在执行前可输入 `y`，自动对多个源测速并选用最快的 cloudimg / nocloud 镜像（`--ci --img`），回车保持传统 netinstall；支持自定义 SSH 端口、密码或 SSH 公钥登录。镜像地址集中在 `ssh/cloudimg.sh`，增删源只改该文件。
 
 ## 镜像同步
 
