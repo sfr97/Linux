@@ -344,12 +344,28 @@ xitong_menu() {
                 read -p "请选择 [回车默认1/q返回]：" inst_mode
                 [ "$inst_mode" = "q" ] && continue
                 if [ "$inst_mode" = "2" ]; then
-                    case $d_ver in
-                        11) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2" ;;
-                        12) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2" ;;
-                        13) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2" ;;
-                        *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
-                    esac
+                    echo ""
+                    echo "---- 云镜像下载源 ----"
+                    echo "1. GitCode（国内直链，默认）"
+                    echo "2. 境外 CDN（海外/台湾机器更快）"
+                    echo "q. 返回上一级菜单"
+                    read -p "请选择 [回车默认1/q返回]：" img_src
+                    [ "$img_src" = "q" ] && continue
+                    if [ "$img_src" = "2" ]; then
+                        case $d_ver in
+                            11) gitcode_img="https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2" ;;
+                            12) gitcode_img="https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2" ;;
+                            13) gitcode_img="https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2" ;;
+                            *) echo "⚠️ 该版本无境外CDN云镜像，回退传统安装"; gitcode_img="" ;;
+                        esac
+                    else
+                        case $d_ver in
+                            11) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2" ;;
+                            12) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2" ;;
+                            13) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2" ;;
+                            *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
+                        esac
+                    fi
                 elif [ "$inst_mode" = "3" ]; then
                     while true; do
                         read -p "请输入云镜像直链（http/https，q 返回）：" cust_img
