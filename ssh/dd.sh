@@ -464,10 +464,23 @@ xitong_menu() {
                     echo "登录方式：SSH 公钥登录"
                 fi
 
-                # ========== 构建并执行命令（传统安装） ==========
-                cmd="bash reinstall.sh ubuntu $u_ver --ssh-port $ssh_port"
-                [ -n "$pwd_arg" ] && cmd="$cmd $pwd_arg"
-                [ -n "$ssh_key_arg" ] && cmd="$cmd $ssh_key_arg"
+                # ========== 构建并执行命令（传统安装，可选测速云镜像） ==========
+                img=""
+                read -p "是否测速改用云镜像？(y 测速选最快云源 / 回车保持传统netinstall)：" cloud_ask
+                if [ "$cloud_ask" = "y" ]; then
+                    pair=$(ubuntu_cloud_urls "$u_ver")
+                    if [ -n "$pair" ]; then
+                        IFS='|' read -r -a cands <<< "$pair"
+                        echo "正在测速云镜像源（GitCode 国内 / qzyun 国内 / 境外 CDN），自动选择最快..."
+                        img=$(pick_fastest_url "${cands[@]}")
+                        [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
+                    fi
+                fi
+                if [ -n "$img" ]; then
+                    cmd="bash reinstall.sh ubuntu $u_ver --ci --img \"$img\" --ssh-port $ssh_port $pwd_arg $ssh_key_arg"
+                else
+                    cmd="bash reinstall.sh ubuntu $u_ver --ssh-port $ssh_port $pwd_arg $ssh_key_arg"
+                fi
 
                 echo ""
                 echo "========================================="
@@ -665,10 +678,23 @@ xitong_menu() {
                     echo "登录方式：SSH 公钥登录"
                 fi
 
-                # ========== 构建并执行命令（传统安装） ==========
-                cmd="bash reinstall.sh debian $d_ver --ssh-port $ssh_port"
-                [ -n "$pwd_arg" ] && cmd="$cmd $pwd_arg"
-                [ -n "$ssh_key_arg" ] && cmd="$cmd $ssh_key_arg"
+                # ========== 构建并执行命令（传统安装，可选测速云镜像） ==========
+                img=""
+                read -p "是否测速改用云镜像？(y 测速选最快云源 / 回车保持传统netinstall)：" cloud_ask
+                if [ "$cloud_ask" = "y" ]; then
+                    pair=$(debian_cloud_urls "$d_ver")
+                    if [ -n "$pair" ]; then
+                        IFS='|' read -r -a cands <<< "$pair"
+                        echo "正在测速云镜像源（GitCode 国内 / qzyun 国内 / 境外 CDN），自动选择最快..."
+                        img=$(pick_fastest_url "${cands[@]}")
+                        [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
+                    fi
+                fi
+                if [ -n "$img" ]; then
+                    cmd="bash reinstall.sh debian $d_ver --ci --img \"$img\" --ssh-port $ssh_port $pwd_arg $ssh_key_arg"
+                else
+                    cmd="bash reinstall.sh debian $d_ver --ssh-port $ssh_port $pwd_arg $ssh_key_arg"
+                fi
 
                 echo ""
                 echo "========================================="
