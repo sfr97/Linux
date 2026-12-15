@@ -21,6 +21,23 @@ pick_fastest_url() {
     echo "$best"
 }
 
+# 按测试范围过滤候选：$1=dom(国内)/intl(国外)/all，其余参数为URL，逐行输出保留的URL
+# 国内：GitCode / qzyun / 清华 / 南大 / 上交 / 北外 / 中科院；其余归国外（NCHC/TWDS/hashy/ircam/yandex/CDN/官方）
+filter_cands() {
+    local region="$1"; shift
+    local u keep
+    for u in "$@"; do
+        [ -z "$u" ] && continue
+        if [ "$region" = "all" ]; then echo "$u"; continue; fi
+        keep=0
+        case "$u" in
+            *gitcode.com*|*pan.qzyun.net*|*mirrors.tuna.tsinghua.edu.cn*|*mirrors.nju.edu.cn*|*mirrors.sjtug.sjtu.edu.cn*|*mirrors.bfsu.edu.cn*|*mirrors.iscas.ac.cn*) keep=1 ;;
+        esac
+        if [ "$region" = "dom" ] && [ "$keep" = "1" ]; then echo "$u"; continue; fi
+        if [ "$region" = "intl" ] && [ "$keep" = "0" ]; then echo "$u"; fi
+    done
+}
+
 
 xitong_menu() {
     while true
@@ -225,8 +242,17 @@ xitong_menu() {
                     pair=$(ubuntu_cloud_urls "$u_ver")
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
-                        echo "正在测速云镜像源（国内大学+亚太NCHC/TWDS/hashy+CDN+官方），自动选择最快..."
-                        img=$(pick_fastest_url "${cands[@]}")
+                        echo "测试范围：1.国内  2.国外  3.全部 [回车默认3]"
+                        read -p "请选择 [回车默认3]：" region_sel
+                        [ -z "$region_sel" ] && region_sel=3
+                        case $region_sel in
+                            1) rgn=dom ;;
+                            2) rgn=intl ;;
+                            *) rgn=all ;;
+                        esac
+                        mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
+                        echo "正在测速云镜像源（$rgn 范围），自动选择最快..."
+                        img=$(pick_fastest_url "${cands_f[@]}")
                         [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
                     fi
                 fi
@@ -439,8 +465,17 @@ xitong_menu() {
                     pair=$(debian_cloud_urls "$d_ver")
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
-                        echo "正在测速云镜像源（国内大学+亚太NCHC/TWDS/hashy+CDN+官方），自动选择最快..."
-                        img=$(pick_fastest_url "${cands[@]}")
+                        echo "测试范围：1.国内  2.国外  3.全部 [回车默认3]"
+                        read -p "请选择 [回车默认3]：" region_sel
+                        [ -z "$region_sel" ] && region_sel=3
+                        case $region_sel in
+                            1) rgn=dom ;;
+                            2) rgn=intl ;;
+                            *) rgn=all ;;
+                        esac
+                        mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
+                        echo "正在测速云镜像源（$rgn 范围），自动选择最快..."
+                        img=$(pick_fastest_url "${cands_f[@]}")
                         [ -n "$img" ] && echo -e "\033[32m✅ 使用最快源：$img\033[0m"
                     fi
                 fi
