@@ -31,7 +31,6 @@ ubuntu_cloud_flow() {
     echo "3. Ubuntu 22.04"
     echo "4. Ubuntu 24.04"
     echo -e "\033[31m5. Ubuntu 26.04 (默认)\033[0m"
-    echo "6. Ubuntu 26.10"
     echo "q. 返回上一级菜单"
     read -p "请选择版本 [回车默认5/q返回]：" ver
     [ "$ver" = "q" ] && return
@@ -42,7 +41,6 @@ ubuntu_cloud_flow() {
         3) u_ver=22.04 ;;
         4) u_ver=24.04 ;;
         5) u_ver=26.04 ;;
-        6) u_ver=26.10 ;;
         *) echo -e "\033[31m❌ 输入错误\033[0m"; return ;;
     esac
 
