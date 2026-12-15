@@ -77,6 +77,24 @@ xitong_menu() {
                     6) u_ver=26.10 ;;
                 esac
 
+                # 安装方式：传统安装 / GitCode 云镜像 DD
+                gitcode_img=""
+                echo ""
+                echo "================ 安装方式 ================"
+                echo "1. 传统安装（默认，自动选国内源）"
+                echo "2. 云镜像 DD（GitCode 直链 cloudimg）"
+                read -p "请选择 [回车默认1]：" inst_mode
+                if [ "$inst_mode" = "2" ]; then
+                    case $u_ver in
+                        18.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img" ;;
+                        20.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img" ;;
+                        22.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img" ;;
+                        24.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img" ;;
+                        26.04) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img" ;;
+                        *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
+                    esac
+                fi
+
                 while true; do
                     read -p "请输入SSH端口 [回车默认22，建议填写 1024 - 65535]：" ssh_port
                     if [ -z "$ssh_port" ]; then
@@ -198,7 +216,11 @@ xitong_menu() {
                 fi
 
                 # ========== 构建并执行命令 ==========
-                cmd="bash reinstall.sh ubuntu $u_ver --ssh-port $ssh_port"
+                if [ -n "$gitcode_img" ]; then
+                    cmd="bash reinstall.sh ubuntu $u_ver --ci --img \"$gitcode_img\" --ssh-port $ssh_port"
+                else
+                    cmd="bash reinstall.sh ubuntu $u_ver --ssh-port $ssh_port"
+                fi
                 [ -n "$pwd_arg" ] && cmd="$cmd $pwd_arg"
                 [ -n "$ssh_key_arg" ] && cmd="$cmd $ssh_key_arg"
 
@@ -277,6 +299,22 @@ xitong_menu() {
                     4) d_ver=12 ;;
                     5) d_ver=13 ;;
                 esac
+
+                # 安装方式：传统安装 / GitCode 云镜像 DD
+                gitcode_img=""
+                echo ""
+                echo "================ 安装方式 ================"
+                echo "1. 传统安装（默认，自动选国内源）"
+                echo "2. 云镜像 DD（GitCode 直链 nocloud qcow2）"
+                read -p "请选择 [回车默认1]：" inst_mode
+                if [ "$inst_mode" = "2" ]; then
+                    case $d_ver in
+                        11) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2" ;;
+                        12) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2" ;;
+                        13) gitcode_img="https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2" ;;
+                        *) echo "⚠️ 该版本无 GitCode 云镜像，回退传统安装"; gitcode_img="" ;;
+                    esac
+                fi
 
                 while true; do
                     read -p "请输入SSH端口 [回车默认22，建议填写 1024 - 65535]：" ssh_port
@@ -399,7 +437,11 @@ xitong_menu() {
                 fi
 
                 # ========== 构建并执行命令 ==========
-                cmd="bash reinstall.sh debian $d_ver --ssh-port $ssh_port"
+                if [ -n "$gitcode_img" ]; then
+                    cmd="bash reinstall.sh debian $d_ver --ci --img \"$gitcode_img\" --ssh-port $ssh_port"
+                else
+                    cmd="bash reinstall.sh debian $d_ver --ssh-port $ssh_port"
+                fi
                 [ -n "$pwd_arg" ] && cmd="$cmd $pwd_arg"
                 [ -n "$ssh_key_arg" ] && cmd="$cmd $ssh_key_arg"
 
