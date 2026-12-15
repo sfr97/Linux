@@ -237,19 +237,14 @@ xitong_menu() {
 
                 # ========== 构建并执行命令（传统安装，可选测速云镜像） ==========
                 img=""
-                read -p "是否测速改用云镜像？(y 测速选最快云源 / 回车保持传统netinstall)：" cloud_ask
-                if [ "$cloud_ask" = "y" ]; then
+                echo "1. 国内测速安装云镜像  2. 国外测速安装云镜像  3. 传统 netinstall [回车默认3]"
+                read -p "请选择 [回车默认3]：" inst_opt
+                [ -z "$inst_opt" ] && inst_opt=3
+                if [ "$inst_opt" = "1" ] || [ "$inst_opt" = "2" ]; then
+                    [ "$inst_opt" = "1" ] && rgn=dom || rgn=intl
                     pair=$(ubuntu_cloud_urls "$u_ver")
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
-                        echo "测试范围：1.国内  2.国外  3.全部 [回车默认3]"
-                        read -p "请选择 [回车默认3]：" region_sel
-                        [ -z "$region_sel" ] && region_sel=3
-                        case $region_sel in
-                            1) rgn=dom ;;
-                            2) rgn=intl ;;
-                            *) rgn=all ;;
-                        esac
                         mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
                         echo "正在测速云镜像源（$rgn 范围），自动选择最快..."
                         img=$(pick_fastest_url "${cands_f[@]}")
@@ -460,19 +455,14 @@ xitong_menu() {
 
                 # ========== 构建并执行命令（传统安装，可选测速云镜像） ==========
                 img=""
-                read -p "是否测速改用云镜像？(y 测速选最快云源 / 回车保持传统netinstall)：" cloud_ask
-                if [ "$cloud_ask" = "y" ]; then
+                echo "1. 国内测速安装云镜像  2. 国外测速安装云镜像  3. 传统 netinstall [回车默认3]"
+                read -p "请选择 [回车默认3]：" inst_opt
+                [ -z "$inst_opt" ] && inst_opt=3
+                if [ "$inst_opt" = "1" ] || [ "$inst_opt" = "2" ]; then
+                    [ "$inst_opt" = "1" ] && rgn=dom || rgn=intl
                     pair=$(debian_cloud_urls "$d_ver")
                     if [ -n "$pair" ]; then
                         IFS='|' read -r -a cands <<< "$pair"
-                        echo "测试范围：1.国内  2.国外  3.全部 [回车默认3]"
-                        read -p "请选择 [回车默认3]：" region_sel
-                        [ -z "$region_sel" ] && region_sel=3
-                        case $region_sel in
-                            1) rgn=dom ;;
-                            2) rgn=intl ;;
-                            *) rgn=all ;;
-                        esac
                         mapfile -t cands_f < <(filter_cands "$rgn" "${cands[@]}")
                         echo "正在测速云镜像源（$rgn 范围），自动选择最快..."
                         img=$(pick_fastest_url "${cands_f[@]}")
