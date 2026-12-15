@@ -4,7 +4,7 @@
 
 ## 一键运行
 
-主源 gitee，cnb 备用：
+主源 gitee，cnb / GitHub 备用：
 
 ```bash
 bash <(curl -fsSL https://gitee.com/fr97/linux/raw/main/Linux.sh)
@@ -14,7 +14,17 @@ bash <(curl -fsSL https://gitee.com/fr97/linux/raw/main/Linux.sh)
 bash <(curl -fsSL https://cnb.cool/sfr97/Linux/-/git/raw/main/Linux.sh)
 ```
 
+```bash
+bash <(curl -fsSL https://github.com/sfr97/Linux/raw/main/Linux.sh)
+```
+
 主入口 `Linux.sh` 优先加载本地 `ssh/` 模块，缺失时自动从多源拉取在线模块。
+
+## 仓库地址
+
+- cnb：https://cnb.cool/sfr97/Linux
+- Gitee：https://gitee.com/fr97/linux
+- GitHub：https://github.com/sfr97/Linux
 
 ## 目录结构
 
