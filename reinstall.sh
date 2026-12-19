@@ -594,9 +594,14 @@ print_source_summary() {
         done
     done
     [ -n "$out" ] || return 0
-    echo
-    echo "使用的镜像源 / Sources:"
-    printf '%s' "$out"
+    # Cygwin 下把输出写到已失效的控制台句柄（远程桌面断连、窗口被关、
+    # QuickEdit 选中冻结）会返回 EACCES，bash 报 "write error: Permission denied"。
+    # 这只是最后一段清单，写不出去不该让 set -e 把整个安装进程带走。
+    {
+        echo
+        echo "使用的镜像源 / Sources:"
+        printf '%s' "$out"
+    } 2>/dev/null || true
 }
 
 # 候选 URL 里取第一个可用的，全部不可用则原样返回第一个
