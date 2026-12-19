@@ -78,13 +78,12 @@ xitong_menu() {
         echo "2. 安装 Ubuntu 系统"
         echo "3. 安装 Debian 系统"
         echo "4. 安装 CentOS 系统"
-        echo "5. 安装 OpenCloudOS 系统"
-        echo "6. 安装 Alibaba Cloud Linux 系统"
-        echo "7. 安装 TencentOS Server 系统"
-        echo "8. 安装 Alpine Linux 系统"
-        echo "9. 安装 飞牛系统 FNOS"
-        echo "10. 安装 Win 系统"
-        echo "11. 自定义 DD Win 系统"
+        echo "5. 安装 Alpine Linux 系统"
+        echo "6. 安装 飞牛系统 FNOS"
+        echo "7. 安装 Win 系统"
+        echo "8. 自定义 DD Win 系统"
+        echo "9. 更多 Linux 发行版 >>"
+        echo "10. 系统工具(回滚/帮助)"
         echo "q. 返回主菜单"
         echo "========================================="
         read -p "请选择操作 [回车返回/q退出]：" opt
@@ -92,7 +91,22 @@ xitong_menu() {
         [ -z "$opt" ] && continue
         [ "$opt" = "q" ] && return
 
+        # 新菜单编号映射到原有分支编号，原有安装逻辑不动
         case $opt in
+            1) _opt=1 ;;
+            2) _opt=2 ;;
+            3) _opt=3 ;;
+            4) _opt=4 ;;
+            5) _opt=8 ;;    # Alpine
+            6) _opt=9 ;;    # 飞牛 FNOS
+            7) _opt=10 ;;   # Windows
+            8) _opt=11 ;;   # 自定义 DD Windows
+            9) more_linux_menu; continue ;;
+            10) dd_reset_tool; continue ;;
+            *) echo -e "\033[31m❌ 无效选项，请输入 1-10 或 q\033[0m"; sleep 1; continue ;;
+        esac
+
+        case $_opt in
             1)
                 clear
                 echo "正在下载 重装脚本..."
@@ -1449,4 +1463,237 @@ winserver_menu() {
             fi
         fi
     done
+}
+
+# ============ 二级菜单：更多 Linux 发行版 ============
+more_linux_menu() {
+    while true; do
+        clear
+        echo "========================================="
+        echo "           更多 Linux 发行版             "
+        echo "========================================="
+        echo "1. RHEL 系 (Rocky / AlmaLinux / Oracle / Fedora / CentOS Stream)"
+        echo "2. 国产与云厂商系 (OpenCloudOS / OpenAnolis / openEuler)"
+        echo "3. 其他 (openSUSE / Arch / Gentoo / NixOS / AOSC / Kali)"
+        echo "q. 返回上一级"
+        echo "========================================="
+        read -p "请选择分组 [q返回]：" g
+        case $g in
+            1) more_rhel_menu ;;
+            2) more_cn_menu ;;
+            3) more_other_menu ;;
+            q|"") return ;;
+            *) echo -e "\033[31m❌ 输入错误\033[0m"; sleep 1 ;;
+        esac
+    done
+}
+
+more_rhel_menu() {
+    while true; do
+        clear
+        echo "========================================="
+        echo "               RHEL 系                   "
+        echo "========================================="
+        echo "1. Rocky Linux"
+        echo "2. AlmaLinux"
+        echo "3. Oracle Linux"
+        echo "4. Fedora"
+        echo "5. CentOS Stream"
+        echo "q. 返回"
+        echo "========================================="
+        read -p "请选择 [q返回]：" s
+        case $s in
+            1) dd_generic rocky "8 9 10" ;;
+            2) dd_generic almalinux "8 9 10" ;;
+            3) dd_generic oracle "8 9 10" ;;
+            4) dd_generic fedora "44 45" ;;
+            5) dd_generic centos "9 10" ;;
+            q|"") return ;;
+            *) echo -e "\033[31m❌ 输入错误\033[0m"; sleep 1 ;;
+        esac
+    done
+}
+
+more_cn_menu() {
+    while true; do
+        clear
+        echo "========================================="
+        echo "           国产与云厂商系                "
+        echo "========================================="
+        echo "1. OpenCloudOS (腾讯)"
+        echo "2. OpenAnolis 龙蜥 (阿里)"
+        echo "3. openEuler 欧拉 (华为)"
+        echo "q. 返回"
+        echo "========================================="
+        echo "注：上游 reinstall.sh 没有 Alibaba Cloud Linux / TencentOS Server"
+        echo "    原版，这两家的云镜像分别对应 OpenAnolis 和 OpenCloudOS。"
+        echo "========================================="
+        read -p "请选择 [q返回]：" s
+        case $s in
+            1) dd_generic opencloudos "8 9 23" ;;
+            2) dd_generic anolis "7 8 23" ;;
+            3) dd_generic openeuler "20.03 22.03 24.03 26.09" ;;
+            q|"") return ;;
+            *) echo -e "\033[31m❌ 输入错误\033[0m"; sleep 1 ;;
+        esac
+    done
+}
+
+more_other_menu() {
+    while true; do
+        clear
+        echo "========================================="
+        echo "                 其他                    "
+        echo "========================================="
+        echo "1. openSUSE"
+        echo "2. Arch Linux"
+        echo "3. Gentoo"
+        echo "4. NixOS"
+        echo "5. AOSC 安同 OS"
+        echo "6. Kali Linux"
+        echo "q. 返回"
+        echo "========================================="
+        read -p "请选择 [q返回]：" s
+        case $s in
+            1) dd_generic opensuse "16.0 16.1 tumbleweed" ;;
+            2) dd_generic arch "" ;;
+            3) dd_generic gentoo "" ;;
+            4) dd_generic nixos "26.11" ;;
+            5) dd_generic aosc "" ;;
+            6) dd_generic kali "last-snapshot rolling" ;;
+            q|"") return ;;
+            *) echo -e "\033[31m❌ 输入错误\033[0m"; sleep 1 ;;
+        esac
+    done
+}
+
+# 通用发行版安装流程：选版本 -> SSH 端口 -> 登录方式 -> 执行 reinstall.sh
+dd_generic() {
+    local distro="$1"
+    local vers="$2"
+    clear
+    if [ ! -f "reinstall.sh" ]; then
+        echo "❌ 错误：未找到 reinstall.sh，请先执行主菜单 1 下载脚本！"
+        read -p "按回车返回..."
+        return
+    fi
+
+    local ver="" n=0 v pick i
+    if [ -n "$vers" ]; then
+        echo "================ $distro 版本 ================"
+        for v in $vers; do n=$((n+1)); echo "$n. $v"; done
+        echo "q. 返回上一级菜单"
+        while true; do
+            read -p "请选择版本 [回车默认 $n]：" pick
+            [ "$pick" = "q" ] && return
+            [ -z "$pick" ] && pick=$n
+            if [[ "$pick" =~ ^[0-9]+$ ]] && [ "$pick" -ge 1 ] && [ "$pick" -le "$n" ]; then
+                i=0
+                for v in $vers; do i=$((i+1)); [ "$i" = "$pick" ] && ver=$v; done
+                break
+            fi
+            echo -e "\033[31m❌ 输入错误，请输入 1-$n 或 q\033[0m"
+        done
+    fi
+
+    local ssh_port
+    while true; do
+        read -p "请输入SSH端口 [回车默认22，建议 1024 - 65535]：" ssh_port
+        if [ -z "$ssh_port" ]; then ssh_port=22; break; fi
+        if [[ "$ssh_port" =~ ^[0-9]+$ ]] && [ "$ssh_port" -ge 1 ] && [ "$ssh_port" -le 65535 ]; then break; fi
+        echo -e "\033[31m❌ 只能填写 1-65535 的数字\033[0m"
+    done
+
+    local auth_opt user_pwd ssh_key pwd_arg="" key_arg=""
+    echo ""
+    echo "================ 选择登录方式 ================"
+    echo "1. 密码登录"
+    echo "2. SSH 公钥登录"
+    echo -e "\033[31m回车默认: 密码登录\033[0m"
+    echo "============================================="
+    read -p "请选择 [回车默认1]：" auth_opt
+    [ -z "$auth_opt" ] && auth_opt=1
+    while [ "$auth_opt" != "1" ] && [ "$auth_opt" != "2" ]; do
+        echo -e "\033[31m❌ 请输入 1 或 2\033[0m"
+        read -p "请选择 [回车默认1]：" auth_opt
+        [ -z "$auth_opt" ] && auth_opt=1
+    done
+
+    if [ "$auth_opt" = "2" ]; then
+        while true; do
+            read -p "请输入SSH公钥（支持 ssh-rsa/ssh-ed25519 开头、公钥直链、github:用户名）：" ssh_key
+            [ "$ssh_key" = "q" ] && return
+            [ -z "$ssh_key" ] && { echo -e "\033[31m❌ 公钥不能为空\033[0m"; continue; }
+            if [[ "$ssh_key" =~ ^[a-zA-Z0-9-]+$ ]]; then
+                ssh_key="github:$ssh_key"
+                echo -e "\033[32m✅ 已识别为 GitHub 用户名：$ssh_key\033[0m"
+            fi
+            if [[ "$ssh_key" =~ ^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp|http://|https://|github:|gitlab:) ]]; then
+                break
+            fi
+            echo -e "\033[31m❌ 公钥格式无效\033[0m"
+        done
+        key_arg="--ssh-key \"$ssh_key\""
+    else
+        read -p "请输入ROOT密码 [回车随机生成]：" user_pwd
+        if [ -z "$user_pwd" ]; then
+            user_pwd=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+            echo -e "\033[32m✅ 已生成随机密码：$user_pwd\033[0m"
+        else
+            echo -e "\033[32m✅ 已设置自定义密码\033[0m"
+        fi
+        pwd_arg="--password \"$user_pwd\""
+    fi
+
+    local cmd="bash reinstall.sh $distro"
+    [ -n "$ver" ] && cmd="$cmd $ver"
+    cmd="$cmd --ssh-port $ssh_port $pwd_arg $key_arg"
+
+    echo ""
+    echo "========================================="
+    echo "准备执行安装命令："
+    echo "$cmd"
+    echo "========================================="
+    read -p "确定执行？(回车默认y/q退出)：" confirm
+    [ -z "$confirm" ] && confirm="y"
+    if [ "$confirm" = "y" ]; then
+        eval "$cmd"
+        echo ""
+        echo "✅ 安装准备完成！"
+        echo "系统：$distro ${ver:-(默认版本)}"
+        echo "端口：$ssh_port"
+        if [ "$auth_opt" = "1" ]; then echo "密码：$user_pwd"; else echo "公钥：已设置"; fi
+        read -p "回车重启，0 回滚，q 返回：" opt_final
+        if [ "$opt_final" = "q" ]; then
+            return
+        elif [ "$opt_final" = "0" ]; then
+            bash reinstall.sh reset
+            read -p "回滚完成，回车继续"
+        else
+            reboot
+        fi
+    fi
+}
+
+# 系统工具：回滚 / 帮助
+dd_reset_tool() {
+    clear
+    if [ ! -f "reinstall.sh" ]; then
+        echo "❌ 错误：未找到 reinstall.sh，请先执行主菜单 1 下载脚本！"
+        read -p "按回车返回..."
+        return
+    fi
+    echo "========================================="
+    echo "               系统工具                  "
+    echo "========================================="
+    echo "1. reset（清理脚本目录 / 取消未开始的 DD）"
+    echo "2. 显示 reinstall.sh 使用帮助"
+    echo "q. 返回"
+    echo "========================================="
+    read -p "请选择 [q返回]：" r
+    case $r in
+        1) bash reinstall.sh reset; read -p "按回车返回..." ;;
+        2) bash reinstall.sh; read -p "按回车返回..." ;;
+        *) return ;;
+    esac
 }
