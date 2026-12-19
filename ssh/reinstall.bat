@@ -9,6 +9,17 @@ rem set confhome_cn=https://www.ghproxy.cc/https://raw.githubusercontent.com/bin
 set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils
 set cmds=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,nslookup,iconv,ar
 
+rem cygwin 安装器下载前缀（gitcode，国内比 www.cygwin.com 快）
+set cygwin_setup_base=https://gitcode.com/fr97/xz/releases/download/DD
+
+rem cygwin 源候选（主机#路径），安装前逐个测速，谁快用谁，不分国内外
+rem 均为实测具备完整 cygwin 目录的站点
+rem 已剔除（实测 404/403/假文件/极慢）：iscas ctyun zju tencentyun cmecloud cstcloud hit njupt
+rem   ocf.berkeley funet aarnet rackspace xtom
+set "cygwin_mirror_list=mirrors.tencent.com#/cygwin mirrors.cloud.tencent.com#/cygwin mirrors.ustc.edu.cn#/cygwin mirror.nju.edu.cn#/cygwin repo.huaweicloud.com#/cygwin mirrors.tuna.tsinghua.edu.cn#/cygwin mirrors.bfsu.edu.cn#/cygwin mirrors.aliyun.com#/cygwin ftp.iij.ad.jp#/pub/cygwin mirrors.dotsrc.org#/cygwin www.mirrorservice.org#/sites/sourceware.org/pub/cygwin mirror.csclub.uwaterloo.ca#/cygwin mirrors.kernel.org#/sourceware/cygwin"
+rem Win7/8 已 EOL，只能用 cygwin-archive（实测只有南大和 kernel.org 有 32 位归档）
+set "cygwin_mirror_list_eol=mirror.nju.edu.cn#/sourceware/cygwin-archive/20221123 mirrors.kernel.org#/sourceware/cygwin-archive/20221123"
+
 rem 65001 代码页会乱码
 
 rem 不要用 :: 注释
@@ -158,8 +169,14 @@ call :check_cygwin_installed || (
         exit /b 1
     )
 
-    rem 安装 Cygwin
-    set site=!mirror!!dir!
+    rem 安装 Cygwin：先对候选源逐个测速（512KB 取样），选最快的
+    if !CygwinEOL! == 1 (
+        set "cand_list=!cygwin_mirror_list_eol!"
+    ) else (
+        set "cand_list=!cygwin_mirror_list!"
+    )
+    call :pick_cygwin_mirror "!cand_list!" !CygwinArch!
+    echo Use cygwin site: !site!
     start /wait setup-!CygwinArch!.exe ^
         --allow-unsupported-windows ^
         --quiet-mode ^
@@ -299,5 +316,37 @@ for %%c in (%cmds_space%) do (
     if not exist "%SystemDrive%\cygwin\bin\%%c" if not exist "%SystemDrive%\cygwin\bin\%%c.exe" (
         exit /b 1
     )
+)
+exit /b 0
+
+:pick_cygwin_mirror
+rem %1 候选列表（主机#路径，空格分隔）
+rem %2 架构 x86 或 x86_64
+rem 每个候选下 512KB 测速，最快者写入 site
+set "site="
+set "best_spd=0"
+where curl >nul 2>&1
+if errorlevel 1 (
+    echo [WARN] curl.exe not found, skip speed test
+    for /f "tokens=1,2 delims=#" %%a in ("%~1") do (
+        set "site=http://%%a%%b"
+        exit /b 0
+    )
+)
+for %%c in (%~1) do (
+    for /f "tokens=1,2 delims=#" %%a in ("%%c") do (
+        set "spd=0"
+        for /f "delims=." %%s in ('curl -sL --connect-timeout 4 --max-time 8 -r 0-262143 -o NUL -w "%%{speed_download}" "http://%%a%%b/%~2/setup.xz" 2^>nul') do set "spd=%%s"
+        if "!spd!" == "" set "spd=0"
+        echo   http://%%a%%b  !spd! B/s
+        if !spd! GTR !best_spd! (
+            set "best_spd=!spd!"
+            set "site=http://%%a%%b"
+        )
+    )
+)
+if not defined site (
+    echo [WARN] no cygwin mirror reachable, fallback to mirror.nju.edu.cn
+    set "site=http://mirror.nju.edu.cn/sourceware/cygwin"
 )
 exit /b 0
