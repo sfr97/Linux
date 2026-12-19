@@ -489,13 +489,22 @@ mirror_auto=0
 # 自动选中的镜像若使用非标准目录结构（如 ubuntu-cloud-images/<code>/current/），置 1
 mirror_alt_struct=0
 
-# 下载 256KB 探测真实速度，输出 B/s（整数），失败输出 0
+# 下载 1MB 探测真实速度，输出 B/s（整数），失败输出 0
+# 只取 256KB 时，握手和首字节占了大头，10MB/s 的线路会被测成几十 KB/s，
+# 排出来的名次基本是噪音；1MB 样本才勉强反映吞吐。
+# 另外样本小于 64KB 说明拿到的是目录页/错误页（range 被忽略），这种速度值同样无意义。
 get_mirror_speed() {
-    local speed
-    speed=$(command curl --insecure -fsL --connect-timeout 4 --max-time 8 \
-        -r 0-262143 -o /dev/null -w '%{speed_download}' "$1" 2>/dev/null) || speed=0
+    local out speed size
+    out=$(command curl --insecure -fsL --connect-timeout 4 --max-time 20 \
+        -r 0-1048575 -o /dev/null -w '%{speed_download} %{size_download}' "$1" 2>/dev/null) || out=
+    speed=${out%% *}
+    size=${out#* }
     speed=${speed%%.*}
-    printf '%s\n' "${speed:-0}"
+    if [ -z "$speed" ] || [ "${size:-0}" -lt 65536 ]; then
+        printf '0\n'
+        return 0
+    fi
+    printf '%s\n' "$speed"
 }
 
 # 镜像站的中文名：测速表里只写域名，用户很难一眼认出是哪家。
@@ -604,8 +613,10 @@ pick_url_first() {
 
 # 自动挑选最快且目录齐全的国内镜像，只对 debian / ubuntu 生效
 # $1=debian|ubuntu  $2=codename  $3=releasever  $4=1 表示用云镜像
+# $5=可选测速模板，用 @HOST@ 占位；给了就用它替代默认的目录页探测
+#   （目录页只有十几 KB，range 请求拿不满样本，测出来的速度与真实下载严重不符）
 pick_cn_mirror() {
-    local distro=$1 code=$2 rela=$3 cloud=$4
+    local distro=$1 code=$2 rela=$3 cloud=$4 probe_tpl=$5
     local in_cn=0
     is_in_china && in_cn=1
     # 用户用 --mirror 指定了镜像，不测速
@@ -662,6 +673,8 @@ pick_cn_mirror() {
         anolis|opencloudos|openeuler) probe=https://$host/$distro/ ;;
         *) return 0 ;;
         esac
+        # 调用方指定了真实文件模板就换掉目录页，测出来的才是下载速度
+        [ -n "$probe_tpl" ] && probe=${probe_tpl//@HOST@/$host}
         # 没收录这个版本就直接跳过，不打印：测速表只列真正参与测速的站，
         # 免得一行行「未收录…跳过」把结果挤散。
         case "$distro" in
@@ -1963,20 +1976,27 @@ setos() {
                 fi
             done
             [ -n "$boot_mirror" ] || boot_mirror=http://mirrors.huaweicloud.com/alpine/v$releasever
-            pick_cn_mirror alpine "$releasever" "$releasever" 0
-            # 最终系统是 alpine 时，软件源用选中的镜像；没有 alpine 源则回退
+            # 最终系统是 alpine 时，软件源优先复用 boot_mirror：
+            # 它刚刚用真实的 12MB vmlinuz 验证过，吞吐是实测的；
+            # 再去单独测速，很容易选出「目录页响应快、传文件慢」的站，
+            # 结果就是内核几秒下完、APKINDEX 卡住不动。
             if [ "$distro" = alpine ]; then
-                mirror=http://$cn_mirror/alpine/v$releasever
+                mirror=$boot_mirror
                 if ! is_url_alive "$mirror/main/$basearch/APKINDEX.tar.gz"; then
-                    for h in mirrors.aliyun.com mirrors.cloud.tencent.com repo.huaweicloud.com \
-                        mirror.nju.edu.cn mirrors.ctyun.cn; do
-                        u=http://$h/alpine/v$releasever
-                        if is_url_alive "$u/main/$basearch/APKINDEX.tar.gz"; then
-                            warn false "镜像 $cn_mirror 未收录 alpine 源，改用 $h"
-                            mirror=$u
-                            break
-                        fi
-                    done
+                    pick_cn_mirror alpine "$releasever" "$releasever" 0 \
+                        "http://@HOST@/alpine/v$releasever/releases/$basearch/netboot/vmlinuz-$flavour"
+                    mirror=http://$cn_mirror/alpine/v$releasever
+                    if ! is_url_alive "$mirror/main/$basearch/APKINDEX.tar.gz"; then
+                        for h in mirrors.huaweicloud.com mirror.nju.edu.cn mirrors.aliyun.com \
+                            mirror.sjtu.edu.cn mirrors.cloud.tencent.com mirrors.ctyun.cn; do
+                            u=http://$h/alpine/v$releasever
+                            if is_url_alive "$u/main/$basearch/APKINDEX.tar.gz"; then
+                                warn false "镜像 $cn_mirror 未收录 alpine 源，改用 $h"
+                                mirror=$u
+                                break
+                            fi
+                        done
+                    fi
                 fi
             else
                 mirror=$boot_mirror
