@@ -1902,14 +1902,28 @@ setos() {
     }
 
     setos_netboot.xyz() {
-        if is_efi; then
-            if [ "$basearch" = aarch64 ]; then
-                set_osvar efi https://boot.netboot.xyz/ipxe/netboot.xyz-arm64.efi
-            else
-                set_osvar efi https://boot.netboot.xyz/ipxe/netboot.xyz.efi
-            fi
+        # 自建源优先：GitCode -> CNB，官方源兜底
+        local nb_name nb_url base
+        if is_efi && [ "$basearch" = aarch64 ]; then
+            nb_name=netboot.xyz-arm64.efi
+        elif is_efi; then
+            nb_name=netboot.xyz.efi
         else
-            set_osvar vmlinuz https://boot.netboot.xyz/ipxe/netboot.xyz.lkrn
+            nb_name=netboot.xyz.lkrn
+        fi
+        nb_url=https://boot.netboot.xyz/ipxe/$nb_name
+        for base in \
+            https://gitcode.com/fr97/xz/releases/download/DD \
+            https://cnb.cool/sfr97/Linux/-/releases/download/DD; do
+            if is_url_alive "$base/$nb_name"; then
+                nb_url=$base/$nb_name
+                break
+            fi
+        done
+        if is_efi; then
+            set_osvar efi "$nb_url"
+        else
+            set_osvar vmlinuz "$nb_url"
         fi
     }
 
