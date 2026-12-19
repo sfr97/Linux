@@ -1983,7 +1983,18 @@ setos() {
                 mirror=$boot_mirror
             fi
         else
-            boot_mirror=http://dl-cdn.alpinelinux.org/alpine/v$releasever
+            # 境外：官方 CDN 多节点 + 镜像站，实测 http/https 双通且 x86_64/aarch64 都有 netboot
+            # 同样只用 http，原因同上（initramfs 阶段时钟未同步）
+            boot_mirror=
+            for h in dl-cdn.alpinelinux.org dl-3.alpinelinux.org mirrors.edge.kernel.org \
+                mirror.kku.ac.th mirror.clarkson.edu dl-2.alpinelinux.org; do
+                u=http://$h/alpine/v$releasever
+                if is_url_alive "$u/releases/$basearch/netboot/vmlinuz-$flavour"; then
+                    boot_mirror=$u
+                    break
+                fi
+            done
+            [ -n "$boot_mirror" ] || boot_mirror=http://dl-cdn.alpinelinux.org/alpine/v$releasever
             mirror=$boot_mirror
         fi
         set_osvar vmlinuz "$boot_mirror/releases/$basearch/netboot/vmlinuz-$flavour"
@@ -4154,7 +4165,8 @@ download_and_extract_apk() {
     if is_in_china; then
         cands="$cn_mirror mirrors.aliyun.com mirrors.cloud.tencent.com repo.huaweicloud.com mirror.nju.edu.cn mirror.sjtu.edu.cn mirrors.ctyun.cn"
     else
-        cands=
+        # 境外：同样按候选顺序解析 APKINDEX，官方 CDN 排首位
+        cands="dl-cdn.alpinelinux.org dl-3.alpinelinux.org mirrors.edge.kernel.org mirror.kku.ac.th mirror.clarkson.edu dl-2.alpinelinux.org"
     fi
 
     apk_file=
@@ -4174,7 +4186,7 @@ download_and_extract_apk() {
     # 国内站都没有该版本/该包，回退官方 CDN（全球 CDN，版本最全）
     if [ -z "$apk_file" ]; then
         if [ -n "$cands" ]; then
-            warn false "国内镜像都取不到 alpine v$alpine_ver 的 $package，改用官方源"
+            warn false "镜像都取不到 alpine v$alpine_ver 的 $package，改用官方 https 源"
         fi
         mirror=https://dl-cdn.alpinelinux.org/alpine
         apk_file=$(curl -sL "$mirror/v$alpine_ver/main/$basearch/APKINDEX.tar.gz" |
