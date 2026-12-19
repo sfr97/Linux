@@ -197,6 +197,9 @@ rem %SystemDrive%\cygwin\bin\bash -l %thisdir%reinstall.sh %* 运行后会清屏
 rem 因此不能用 -l
 rem 这就需要在 reinstall.sh 里运行 source /etc/profile
 rem 或者添加 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH
+rem 清掉 POSIXLY_CORRECT：某些环境会让 getopt 不重排，导致 "dd --img URL" 被当成 os 名报错
+set "POSIXLY_CORRECT="
+rem 若 bat 转发参数仍异常，改用同目录的 dd.bat（直接 bash -c 调用，已实测可用）
 %SystemDrive%\cygwin\bin\bash %thisdir%reinstall.sh %*
 exit /b
 

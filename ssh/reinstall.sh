@@ -5974,6 +5974,9 @@ fi
 # 第一遍扫描
 # 验证要安装的系统和版本
 # 并处理通用参数
+# cygwin / 某些发行版会设置 POSIXLY_CORRECT，导致 getopt 遇到第一个非选项（如 dd）就停止重排，
+# 使 "dd --img URL" 里的 URL 一起被当成 os 名，报 "Please specify a proper os"
+unset POSIXLY_CORRECT
 if ! OPTS1_STR=$(getopt -n $0 -o "h,x" --long "$(get_long_opts)" -- "$@"); then
     exit 1
 fi
