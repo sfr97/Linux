@@ -4097,7 +4097,8 @@ install_grub_linux_efi() {
             fedora_url=https://d2lzkl7pfhq30w.cloudfront.net/pub/fedora/linux/releases/$fedora_ver/Everything/$basearch/os/EFI/BOOT/$grub_efi
         fi
 
-        curl -Lo $tmp/$grub_efi "$fedora_url"
+        curl -fLo $tmp/$grub_efi "$fedora_url" ||
+            curl -fLo $tmp/$grub_efi https://cnb.cool/sfr97/Linux/-/releases/download/DD/$grub_efi
     else
         if is_in_china; then
             opensuse_url=
@@ -4117,7 +4118,8 @@ install_grub_linux_efi() {
             opensuse_url=https://downloadcontentcdn.opensuse.org$ports/tumbleweed/repo/oss/EFI/BOOT/grub.efi
         fi
 
-        curl -Lo $tmp/$grub_efi "$opensuse_url"
+        curl -fLo $tmp/$grub_efi "$opensuse_url" ||
+            curl -fLo $tmp/$grub_efi https://cnb.cool/sfr97/Linux/-/releases/download/DD/opensuse-grub.efi
     fi
 
     add_efi_entry_in_linux $tmp/$grub_efi
@@ -4228,9 +4230,21 @@ install_grub_win() {
     # 有可能重定义到一个拉黑了部分 IP 的服务器
 
     # 换成 ftp.gnu.org?
-    is_in_china && grub_url=https://mirror.nju.edu.cn/gnu/grub/grub-$grub_ver-for-windows.zip ||
-        grub_url=https://mirrors.kernel.org/gnu/grub/grub-$grub_ver-for-windows.zip
-    curl -Lo $tmp/grub.zip $grub_url
+    # 自建源优先，其次国内镜像，最后官方源兜底
+    grub_url=
+    for u in \
+        https://cnb.cool/sfr97/Linux/-/releases/download/DD/grub-$grub_ver-for-windows.zip \
+        https://gitcode.com/fr97/xz/releases/download/DD/grub-$grub_ver-for-windows.zip \
+        https://mirror.nju.edu.cn/gnu/grub/grub-$grub_ver-for-windows.zip \
+        https://mirrors.tuna.tsinghua.edu.cn/gnu/grub/grub-$grub_ver-for-windows.zip \
+        https://mirrors.bfsu.edu.cn/gnu/grub/grub-$grub_ver-for-windows.zip \
+        https://mirrors.kernel.org/gnu/grub/grub-$grub_ver-for-windows.zip; do
+        if curl -fLo $tmp/grub.zip "$u" && [ "$(wc -c < $tmp/grub.zip)" -gt 500000 ]; then
+            grub_url=$u
+            break
+        fi
+    done
+    [ -n "$grub_url" ] || error_and_exit 'download grub failed'
     # unzip -qo $tmp/grub.zip
     7z x $tmp/grub.zip -o$tmp -r -y -xr!i386-efi -xr!locale -xr!themes -bso0
     grub_dir=$tmp/grub-$grub_ver-for-windows
