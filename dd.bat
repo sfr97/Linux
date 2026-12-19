@@ -16,6 +16,10 @@ if "%RP%"=="" set "RP=1997"
 set "BASH=%SystemDrive%\cygwin\bin\bash"
 set "CYGPATH=%SystemDrive%\cygwin\bin\cygpath"
 
+if not exist "%BASH%" (
+    echo [i] Cygwin not found - running reinstall.bat once to install it, please wait...
+    call "%~dp0reinstall.bat" -h
+)
 if not exist "%BASH%" goto nochygin
 if not exist "%~dp0reinstall.sh" goto nosh
 
