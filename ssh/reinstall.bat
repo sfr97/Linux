@@ -9,17 +9,6 @@ rem set confhome_cn=https://www.ghproxy.cc/https://raw.githubusercontent.com/bin
 set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils
 set cmds=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,nslookup,iconv,ar
 
-rem cygwin 安装器下载前缀（gitcode，国内比 www.cygwin.com 快）
-set cygwin_setup_base=https://gitcode.com/fr97/xz/releases/download/DD
-
-rem cygwin 源候选（主机#路径），安装前逐个测速，谁快用谁，不分国内外
-rem 均为实测具备完整 cygwin 目录的站点
-rem 已剔除（实测 404/403/假文件/极慢）：iscas ctyun zju tencentyun cmecloud cstcloud hit njupt
-rem   ocf.berkeley funet aarnet rackspace xtom
-set "cygwin_mirror_list=mirrors.tencent.com#/cygwin mirrors.cloud.tencent.com#/cygwin mirrors.ustc.edu.cn#/cygwin mirror.nju.edu.cn#/cygwin repo.huaweicloud.com#/cygwin mirrors.tuna.tsinghua.edu.cn#/cygwin mirrors.bfsu.edu.cn#/cygwin mirrors.aliyun.com#/cygwin ftp.iij.ad.jp#/pub/cygwin mirrors.dotsrc.org#/cygwin www.mirrorservice.org#/sites/sourceware.org/pub/cygwin mirror.csclub.uwaterloo.ca#/cygwin mirrors.kernel.org#/sourceware/cygwin"
-rem Win7/8 已 EOL，只能用 cygwin-archive（实测只有南大和 kernel.org 有 32 位归档）
-set "cygwin_mirror_list_eol=mirror.nju.edu.cn#/sourceware/cygwin-archive/20221123 mirrors.kernel.org#/sourceware/cygwin-archive/20221123"
-
 rem 65001 代码页会乱码
 
 rem 不要用 :: 注释
@@ -59,9 +48,11 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem 检查是否国内（只决定 confhome 走 cnb 还是 github；cygwin 源稍后统一测速选最快）
+rem 检查是否国内
 findstr /c:"loc=CN" geoip >nul
 if not errorlevel 1 (
+    rem mirrors.tuna.tsinghua.edu.cn 会强制跳转 https
+    set mirror=http://mirror.nju.edu.cn
     if defined confhome_cn (
         set confhome=!confhome_cn!
     ) else if defined github_proxy (
@@ -71,6 +62,9 @@ if not errorlevel 1 (
             set confhome=!confhome:https://raw.githubusercontent.com=%github_proxy%!
         )
     )
+) else (
+    rem 服务器在美国 equinix 机房，不是 cdn
+    set mirror=http://mirrors.kernel.org
 )
 
 call :check_cygwin_installed || (
@@ -144,13 +138,14 @@ call :check_cygwin_installed || (
     rem https://files.m.daocloud.io/www.cloudflare.com/cdn-cgi/trace?b=2
     rem 也就无法用 https://www.cygwin.com/setup-x86_64.exe?xxx=20250101 强制每天刷新缓存
 
-    rem 下载 Cygwin 安装器（gitcode 优先，失败回退官方）
-    rem 注意：gitcode 目前只挂了 64 位安装器，32 位（Win7/8 EOL）会 404 后自动回退
+    rem 下载 Cygwin
+    rem 国内 gitcode 源优先（仅 64 位），下载失败或文件异常则回退官方
     if not exist setup-!CygwinArch!.exe (
-        call :download !cygwin_setup_base!/setup-!CygwinArch!.exe %~dp0setup-!CygwinArch!.exe
-        for %%A in (setup-!CygwinArch!.exe) do if %%~zA LSS 1048576 del /q setup-!CygwinArch!.exe
+        if "!CygwinArch!"=="x86_64" (
+            call :download https://gitcode.com/fr97/xz/releases/download/DD/setup-x86_64.exe %~dp0setup-!CygwinArch!.exe
+            if exist setup-!CygwinArch!.exe for %%A in (setup-!CygwinArch!.exe) do if %%~zA LSS 1048576 del /q setup-!CygwinArch!.exe
+        )
         if not exist setup-!CygwinArch!.exe (
-            echo [WARN] gitcode download failed, fallback to www.cygwin.com
             call :download http://www.cygwin.com/setup-!CygwinArch!.exe %~dp0setup-!CygwinArch!.exe || goto :download_failed
         )
     )
@@ -163,16 +158,8 @@ call :check_cygwin_installed || (
         exit /b 1
     )
 
-    rem 选择最快的 Cygwin 源（国内外候选一起测速）
-    if !CygwinEOL! == 1 (
-        set "cand_list=!cygwin_mirror_list_eol!"
-    ) else (
-        set "cand_list=!cygwin_mirror_list!"
-    )
-    call :pick_cygwin_mirror "!cand_list!" !CygwinArch!
-    echo Use cygwin site: !site!
-
     rem 安装 Cygwin
+    set site=!mirror!!dir!
     start /wait setup-!CygwinArch!.exe ^
         --allow-unsupported-windows ^
         --quiet-mode ^
@@ -263,37 +250,5 @@ for %%c in (%cmds_space%) do (
     if not exist "%SystemDrive%\cygwin\bin\%%c" if not exist "%SystemDrive%\cygwin\bin\%%c.exe" (
         exit /b 1
     )
-)
-exit /b 0
-
-:pick_cygwin_mirror
-rem %1 候选列表（主机#路径，空格分隔）
-rem %2 架构 x86 或 x86_64
-rem 每个候选下 512KB 测速，最快者写入 site
-set "site="
-set "best_spd=0"
-where curl >nul 2>&1
-if errorlevel 1 (
-    echo [WARN] curl.exe not found, skip speed test
-    for /f "tokens=1,2 delims=#" %%a in ("%~1") do (
-        set "site=http://%%a%%b"
-        exit /b 0
-    )
-)
-for %%c in (%~1) do (
-    for /f "tokens=1,2 delims=#" %%a in ("%%c") do (
-        set "spd=0"
-        for /f "delims=." %%s in ('curl -sL --connect-timeout 4 --max-time 8 -r 0-262143 -o NUL -w "%%{speed_download}" "http://%%a%%b/%~2/setup.xz" 2^>nul') do set "spd=%%s"
-        if "!spd!" == "" set "spd=0"
-        echo   http://%%a%%b  !spd! B/s
-        if !spd! GTR !best_spd! (
-            set "best_spd=!spd!"
-            set "site=http://%%a%%b"
-        )
-    )
-)
-if not defined site (
-    echo [WARN] no cygwin mirror reachable, fallback to mirror.nju.edu.cn
-    set "site=http://mirror.nju.edu.cn/sourceware/cygwin"
 )
 exit /b 0
