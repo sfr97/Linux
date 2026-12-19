@@ -200,7 +200,8 @@ for /f %%a in ('%SystemDrive%\cygwin\bin\cygpath -ua ./') do set thisdir=%%a
 
 rem 下载 reinstall.sh
 if not exist reinstall.sh (
-    call :download_with_curl %confhome%/reinstall.sh %thisdir%reinstall.sh || goto :download_failed
+    rem reinstall.sh 自建源优先：GitCode -> CNB -> 官方
+    call :fetch_reinstall_sh %thisdir%reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
     call :chmod a+x %thisdir%reinstall.sh
 )
 
@@ -249,7 +250,8 @@ if not defined DDRP set "DDRP=1997"
 set "DDDIR="
 for /f "delims=" %%a in ('"%SystemDrive%\cygwin\bin\cygpath" -u "%~dp0."') do set "DDDIR=%%a"
 if not exist "%~dp0reinstall.sh" (
-    call :download_with_curl %confhome%/reinstall.sh %DDDIR%/reinstall.sh || goto :download_failed
+    rem reinstall.sh 自建源优先：GitCode -> CNB -> 官方
+    call :fetch_reinstall_sh %DDDIR%/reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
     call :chmod a+x %DDDIR%/reinstall.sh
 )
 "%SystemDrive%\cygwin\bin\dos2unix" -q "%DDDIR%/reinstall.sh"
@@ -301,6 +303,19 @@ rem   CApath: none
 echo Download: %~1 %~2
 %SystemDrive%\cygwin\bin\curl -L --insecure "%~1" -o "%~2"
 exit /b
+
+:fetch_reinstall_sh
+rem %1 = cygwin 路径（写入用），%2 = windows 路径（校验/删除用）
+rem 顺序：CNB 自建 -> %confhome%（国内为 CNB 官方镜像，境外为 GitHub）
+if exist "%~2" exit /b 0
+call :download_with_curl https://cnb.cool/sfr97/Linux/-/git/raw/main/reinstall.sh "%~1" >nul
+if exist "%~2" for %%A in ("%~2") do if %%~zA LSS 100000 del /q "%%~A"
+if not exist "%~2" (
+    call :download_with_curl %confhome%/reinstall.sh "%~1" >nul
+    if exist "%~2" for %%A in ("%~2") do if %%~zA LSS 100000 del /q "%%~A"
+)
+if not exist "%~2" exit /b 1
+exit /b 0
 
 :chmod
 %SystemDrive%\cygwin\bin\chmod "%~1" "%~2"
