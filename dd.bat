@@ -13,8 +13,8 @@ if "%SP%"=="" set "SP=1997"
 set "RP=%~3"
 if "%RP%"=="" set "RP=1997"
 
-set "BASH=%SystemDrive%\cygwin\bin\bash"
-set "CYGPATH=%SystemDrive%\cygwin\bin\cygpath"
+set "BASH=%SystemDrive%\cygwin\bin\bash.exe"
+set "CYGPATH=%SystemDrive%\cygwin\bin\cygpath.exe"
 
 if not exist "%BASH%" (
     echo [i] Cygwin not found - running reinstall.bat once to install it, please wait...
