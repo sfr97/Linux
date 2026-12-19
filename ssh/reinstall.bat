@@ -199,7 +199,53 @@ rem 这就需要在 reinstall.sh 里运行 source /etc/profile
 rem 或者添加 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH
 rem 清掉 POSIXLY_CORRECT：某些环境会让 getopt 不重排，导致 "dd --img URL" 被当成 os 名报错
 set "POSIXLY_CORRECT="
-rem 若 bat 转发参数仍异常，改用同目录的 dd.bat（直接 bash -c 调用，已实测可用）
+rem dd 模式：%* 转发会破坏含 % 的 URL（如 DD%E7%B3%BB%E7%BB%9F），
+rem 因此逐个参数解析并用 bash -c 拼装，等价于 dd.bat 的做法
+rem 注意：不能用 call :label %* ，call 会二次展开参数把 %E7% 当变量吃掉
+set "DDIMG="
+set "DDSP="
+set "DDRP="
+if /i not "%~1"=="dd" goto no_dd_mode
+
+:dd_loop
+if "%~1"=="" goto dd_run
+set "a=%~1"
+if /i "!a!"=="dd" goto dd_next
+if /i "!a!"=="--img" ( set "DDIMG=%~2" & shift & goto dd_next )
+if /i "!a!"=="--ssh-port" ( set "DDSP=%~2" & shift & goto dd_next )
+if /i "!a!"=="--rdp-port" ( set "DDRP=%~2" & shift & goto dd_next )
+if /i "!a:~0,6!"=="--img=" ( set "DDIMG=!a:~6!" & goto dd_next )
+if /i "!a:~0,11!"=="--ssh-port=" ( set "DDSP=!a:~11!" & goto dd_next )
+if /i "!a:~0,11!"=="--rdp-port=" ( set "DDRP=!a:~11!" & goto dd_next )
+:dd_next
+shift
+goto dd_loop
+
+:dd_run
+if not defined DDIMG goto dd_nodimg
+if not defined DDSP set "DDSP=1997"
+if not defined DDRP set "DDRP=1997"
+set "DDDIR="
+for /f "delims=" %%a in ('"%SystemDrive%\cygwin\bin\cygpath" -u "%~dp0."') do set "DDDIR=%%a"
+if not exist "%~dp0reinstall.sh" (
+    call :download_with_curl %confhome%/reinstall.sh %DDDIR%/reinstall.sh || goto :download_failed
+    call :chmod a+x %DDDIR%/reinstall.sh
+)
+"%SystemDrive%\cygwin\bin\dos2unix" -q "%DDDIR%/reinstall.sh"
+echo.
+echo [dd] dir   : !DDDIR!
+echo [dd] image : !DDIMG!
+echo [dd] ssh   : !DDSP!   rdp : !DDRP!
+echo.
+"%SystemDrive%\cygwin\bin\bash" -c "export PATH=/usr/bin:/bin:$PATH; cd '!DDDIR!' && exec bash ./reinstall.sh dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
+exit /b
+
+:dd_nodimg
+echo [x] dd 模式需要 --img 参数
+exit /b 1
+
+:no_dd_mode
+rem 其他模式：原来的 %* 转发
 %SystemDrive%\cygwin\bin\bash %thisdir%reinstall.sh %*
 exit /b
 
