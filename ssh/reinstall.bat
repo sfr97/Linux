@@ -150,10 +150,14 @@ call :check_cygwin_installed || (
     rem 也就无法用 https://www.cygwin.com/setup-x86_64.exe?xxx=20250101 强制每天刷新缓存
 
     rem 下载 Cygwin
-    rem 国内 gitcode 源优先（仅 64 位），下载失败或文件异常则回退官方
+    rem 国内 gitcode 优先、cnb 次之（仅 64 位），下载失败或文件异常则回退官方
     if not exist setup-!CygwinArch!.exe (
         if "!CygwinArch!"=="x86_64" (
             call :download https://gitcode.com/fr97/xz/releases/download/DD/setup-x86_64.exe %~dp0setup-!CygwinArch!.exe
+            if exist setup-!CygwinArch!.exe for %%A in (setup-!CygwinArch!.exe) do if %%~zA LSS 1048576 del /q setup-!CygwinArch!.exe
+        )
+        if not exist setup-!CygwinArch!.exe (
+            call :download https://cnb.cool/sfr97/Linux/-/releases/download/DD/setup-x86_64.exe %~dp0setup-!CygwinArch!.exe
             if exist setup-!CygwinArch!.exe for %%A in (setup-!CygwinArch!.exe) do if %%~zA LSS 1048576 del /q setup-!CygwinArch!.exe
         )
         if not exist setup-!CygwinArch!.exe (
