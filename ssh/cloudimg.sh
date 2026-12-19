@@ -30,18 +30,18 @@ debian_cloud_urls() {
 # 格式：标签|URL|标签|URL|...
 custom_ubuntu_urls() {
     case "$1" in
-        18.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/6KBpcD/bionic-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/anmq0S1/bionic-server-cloudimg-amd64.img" ;;
-        20.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/2ER3uj/focal-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/DbaV2C3/focal-server-cloudimg-amd64.img" ;;
-        22.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/JwW4cY/jammy-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/2GDwmHV/jammy-server-cloudimg-amd64.img" ;;
-        24.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/X0zQsO/noble-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/gBZV0sX/noble-server-cloudimg-amd64.img" ;;
-        26.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/wa5nSR/resolute-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/jZ011cb/resolute-server-cloudimg-amd64.img" ;;
+        18.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/bionic-server-cloudimg-amd64.img|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-ubuntu/bionic-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/6KBpcD/bionic-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/anmq0S1/bionic-server-cloudimg-amd64.img" ;;
+        20.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/focal-server-cloudimg-amd64.img|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-ubuntu/focal-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/2ER3uj/focal-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/DbaV2C3/focal-server-cloudimg-amd64.img" ;;
+        22.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/jammy-server-cloudimg-amd64.img|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-ubuntu/jammy-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/JwW4cY/jammy-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/2GDwmHV/jammy-server-cloudimg-amd64.img" ;;
+        24.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/noble-server-cloudimg-amd64.img|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-ubuntu/noble-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/X0zQsO/noble-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/gBZV0sX/noble-server-cloudimg-amd64.img" ;;
+        26.04) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/resolute-server-cloudimg-amd64.img|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-ubuntu/resolute-server-cloudimg-amd64.img|qzyun|https://pan.qzyun.net/f/wa5nSR/resolute-server-cloudimg-amd64.img|CDN|https://pan.cdn.ad/f/jZ011cb/resolute-server-cloudimg-amd64.img" ;;
     esac
 }
 
 custom_debian_urls() {
     case "$1" in
-        11) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2|qzyun|https://pan.qzyun.net/f/1pOJi1/debian-11-nocloud-amd64.qcow2|CDN|https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2" ;;
-        12) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2|qzyun|https://pan.qzyun.net/f/PmxAI3/debian-12-nocloud-amd64.qcow2|CDN|https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2" ;;
-        13) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2|qzyun|https://pan.qzyun.net/f/rzaAi5/debian-13-nocloud-amd64.qcow2|CDN|https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2" ;;
+        11) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/debian-11-nocloud-amd64.qcow2|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-debian/debian-11-nocloud-amd64.qcow2|qzyun|https://pan.qzyun.net/f/1pOJi1/debian-11-nocloud-amd64.qcow2|CDN|https://pan.cdn.ad/f/JjmkAsg/debian-11-nocloud-amd64.qcow2" ;;
+        12) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/debian-12-nocloud-amd64.qcow2|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-debian/debian-12-nocloud-amd64.qcow2|qzyun|https://pan.qzyun.net/f/PmxAI3/debian-12-nocloud-amd64.qcow2|CDN|https://pan.cdn.ad/f/RAagBHo/debian-12-nocloud-amd64.qcow2" ;;
+        13) echo "GitCode|https://gitcode.com/fr97/xz/releases/download/Linux/debian-13-nocloud-amd64.qcow2|CNB|https://cnb.cool/sfr97/Linux/-/releases/download/dd-debian/debian-13-nocloud-amd64.qcow2|qzyun|https://pan.qzyun.net/f/rzaAi5/debian-13-nocloud-amd64.qcow2|CDN|https://pan.cdn.ad/f/Egy0osq/debian-13-nocloud-amd64.qcow2" ;;
     esac
 }
