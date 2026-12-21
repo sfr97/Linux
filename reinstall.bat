@@ -6,7 +6,7 @@ set confhome=https://raw.githubusercontent.com/bin456789/reinstall/main
 set confhome_cn=https://cnb.cool/bin456789/reinstall/-/git/raw/main
 rem set confhome_cn=https://www.ghproxy.cc/https://raw.githubusercontent.com/bin456789/reinstall/main
 
-set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils
+set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils,rebase,dash
 rem 只有这两个缺了才真正去装 cygwin。其余组件缺失一律只提示，绝不重装 ——
 rem 老机器上 openssl/bind-utils 常年装不全，一触发就是全量重装并卡在 50% 左右
 set cmds=bash,curl
@@ -264,45 +264,83 @@ echo [dd] image : !DDIMG!
 echo [dd] ssh   : !DDSP!   rdp : !DDRP!
 echo.
 
-rem Right after a fresh cygwin install, bash.exe sometimes hangs at cygwin1.dll
-rem init (process alive, 0% CPU, no output) on Server 2008R2/2012, especially
-rem over RDP or with AV running. Warm it up with a hard timeout so the user is
-rem never left staring at a frozen window: 20s -> kill -> retry, 3 tries max.
+rem ---- bash bring-up with hard timeout -------------------------------------
+rem Cygwin fork() is unreliable on Windows by design (official FAQ): software
+rem that injects DLLs into every process (AV, Defender, TortoiseSVN ...) can
+rem make a Cygwin process hang at cygwin1.dll init with zero output. So probe
+rem with a hard timeout, never let the user stare at a frozen window, and if
+rem bash is dead but dash works, run rebaseall (the documented fix) and retry.
+set "BASH=%SystemDrive%\cygwin\bin\bash.exe"
+set "DASH=%SystemDrive%\cygwin\bin\dash.exe"
 where powershell >nul 2>&1
 if errorlevel 1 goto bash_warm_ok
 set "wtry=0"
-timeout /t 3 >nul
 :bash_warm
 set /a wtry+=1
-if !wtry! EQU 1 set "wtsec=20"
-if !wtry! EQU 2 set "wtsec=60"
-if !wtry! EQU 3 set "wtsec=120"
-set /a wtms=!wtsec!*1000
-echo [i] cygwin bash warm-up, attempt !wtry!/3 (timeout !wtsec!s) ...
-del /q "%~dp0_warm.log" 2>nul
-powershell -NoProfile -Command "$p=Start-Process -FilePath '%SystemDrive%\cygwin\bin\bash.exe' -ArgumentList '-lc','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(!wtms!)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+if !wtry! EQU 1 set "wtms=20000"
+if !wtry! EQU 2 set "wtms=60000"
+if !wtry! EQU 3 set "wtms=120000"
+echo [i] bash probe !wtry!/3 (timeout !wtms! ms) ...
+del /q "%~dp0_warm.log" "%~dp0_warm.err" 2>nul
+powershell -NoProfile -Command "$p=Start-Process -FilePath '!BASH!' -ArgumentList '--noprofile','--norc','-c','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(!wtms!)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+if errorlevel 1 goto bash_warm_retry
+findstr /c:"CYGWIN-OK" "%~dp0_warm.log" >nul 2>&1
 if not errorlevel 1 goto bash_warm_ok
-if !wtry! GEQ 3 goto bash_hung
-echo [i] bash did not answer, killed it, retrying with longer timeout ...
+:bash_warm_retry
+if !wtry! GEQ 3 goto bash_dead
+echo [i] no answer, killed it, retrying with a longer timeout ...
 timeout /t 3 >nul
 goto bash_warm
 
-:bash_warm_ok
-echo [i] bash is ready, starting reinstall.sh ...
-"%SystemDrive%\cygwin\bin\bash.exe" -lc "cd '!DDDIR!' && chmod +x reinstall.sh && sed -i 's/\r$//' reinstall.sh && exec bash ./reinstall.sh dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
-exit /b
+:bash_dead
+echo [x] bash did not answer in 20s / 60s / 120s.
+echo [i] probing dash - it needs far less fork than bash ...
+del /q "%~dp0_warm.log" "%~dp0_warm.err" 2>nul
+powershell -NoProfile -Command "$p=Start-Process -FilePath '!DASH!' -ArgumentList '-c','echo DASH-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(30000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+if errorlevel 1 goto cygwin_broken
+findstr /c:"DASH-OK" "%~dp0_warm.log" >nul 2>&1
+if errorlevel 1 goto cygwin_broken
+echo [i] dash is alive, bash is not - classic fork / dll-rebase problem.
+if not exist "%SystemDrive%\cygwin\usr\bin\rebaseall" goto cygwin_norebase
+echo [i] running rebaseall, rewrites dll base addresses (1-3 min) ...
+del /q "%~dp0_rebase.log" "%~dp0_rebase.err" 2>nul
+powershell -NoProfile -Command "$p=Start-Process -FilePath '!DASH!' -ArgumentList '-c','/usr/bin/rebaseall -v' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_rebase.log' -RedirectStandardError '%~dp0_rebase.err'; if($p.WaitForExit(360000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+echo [i] rebaseall finished, retrying bash ...
+del /q "%~dp0_warm.log" "%~dp0_warm.err" 2>nul
+powershell -NoProfile -Command "$p=Start-Process -FilePath '!BASH!' -ArgumentList '--noprofile','--norc','-c','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(90000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+if errorlevel 1 goto cygwin_broken
+findstr /c:"CYGWIN-OK" "%~dp0_warm.log" >nul 2>&1
+if errorlevel 1 goto cygwin_broken
+echo [i] rebaseall fixed it, bash is alive.
+goto bash_warm_ok
 
-:bash_hung
+:cygwin_norebase
+echo [x] rebase package is missing from this cygwin install.
+echo     Delete C:\cygwin and let reinstall.bat install it again with rebase.
+goto cygwin_broken
+
+:cygwin_broken
 echo.
-echo [x] cygwin bash did not start after 3 attempts (20s + 60s + 120s).
-echo     Symptom: bash.exe hangs at cygwin1.dll init - process alive, 0%% CPU, no output.
-echo     Common on Server 2008R2/2012 with AV, or right after a fresh cygwin install.
+echo [x] cygwin is not usable on this machine right now (bash and/or dash hang).
+echo     This is Cygwin's documented fork() limitation on Windows, triggered by
+echo     software injecting DLLs into every process: AV, Defender, TortoiseSVN...
 echo.
-echo     Option 1: close AV real-time protection, then rerun reinstall.bat
-echo     Option 2: run this manually in the same window (copy the whole line):
-echo     "%SystemDrive%\cygwin\bin\bash.exe" -lc "cd '!DDDIR!' ^&^& chmod +x reinstall.sh ^&^& bash ./reinstall.sh dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
+echo     1^) exclude cygwin from real-time scanning, then rerun:
+echo        powershell -Command "Add-MpPreference -ExclusionPath 'C:\cygwin'"
+echo     2^) reboot, then run reinstall.bat again
+echo     3^) still hangs - rebuild cygwin:
+echo        rmdir /s /q C:\cygwin
+echo        then run reinstall.bat again
+echo.
+echo     Manual command (exactly what the script would run):
+echo     "!BASH!" --noprofile --norc -c "exec bash '!DDDIR!/reinstall.sh' dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
 echo.
 exit /b 1
+
+:bash_warm_ok
+echo [i] starting reinstall.sh ...
+"!BASH!" --noprofile --norc -c "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec bash '!DDDIR!/reinstall.sh' dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
+exit /b
 
 :dd_nodimg
 echo [x] dd mode needs --img argument
