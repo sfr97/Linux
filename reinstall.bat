@@ -267,7 +267,7 @@ echo.
 exit /b
 
 :dd_nodimg
-echo [x] dd 模式需要 --img 参数
+echo [x] dd mode needs --img argument
 exit /b 1
 
 :no_dd_mode
@@ -366,12 +366,12 @@ set "MISSING="
 for %%c in (%cmds_tool:,= %) do (
     if not exist "%SystemDrive%\cygwin\bin\%%c" if not exist "%SystemDrive%\cygwin\bin\%%c.exe" set "MISSING=!MISSING! %%c"
 )
-if defined MISSING echo [i] cygwin 缺少 dd 工具:!MISSING!  - 只有 dd 模式用到，仍跳过重装
+if defined MISSING echo [i] cygwin missing dd tools:!MISSING!  - dd mode only, skip reinstall anyway
 set "MISSING="
 for %%c in (%cmds_soft:,= %) do (
     if not exist "%SystemDrive%\cygwin\bin\%%c" if not exist "%SystemDrive%\cygwin\bin\%%c.exe" set "MISSING=!MISSING! %%c"
 )
-if defined MISSING echo [i] cygwin 缺少可选组件:!MISSING!  - 跳过重装
+if defined MISSING echo [i] cygwin missing optional components:!MISSING!  - skip reinstall
 exit /b 0
 exit /b 0
 
