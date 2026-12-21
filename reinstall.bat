@@ -198,12 +198,9 @@ call :check_cygwin_installed || (
 rem 在c盘根目录下执行 cygpath -ua . 会得到 /cygdrive/c，因此末尾要有 /
 for /f %%a in ('%SystemDrive%\cygwin\bin\cygpath -ua ./') do set thisdir=%%a
 
-rem 下载 reinstall.sh
-if not exist reinstall.sh (
-    rem reinstall.sh 自建源优先：GitCode -> CNB -> 官方
-    call :fetch_reinstall_sh %thisdir%reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
-    call :chmod a+x %thisdir%reinstall.sh
-)
+rem 下载 reinstall.sh（fetch 内部会校验，坏文件删掉重下）
+call :fetch_reinstall_sh %thisdir%reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
+call :chmod a+x %thisdir%reinstall.sh
 
 rem %* 无法处理 --iso https://x.com/?yyy=123
 rem 为每个参数添加引号，使参数正确传递到 bash
@@ -249,11 +246,9 @@ if not defined DDSP set "DDSP=1997"
 if not defined DDRP set "DDRP=1997"
 set "DDDIR="
 for /f "delims=" %%a in ('"%SystemDrive%\cygwin\bin\cygpath" -u "%~dp0."') do set "DDDIR=%%a"
-if not exist "%~dp0reinstall.sh" (
-    rem reinstall.sh 自建源优先：GitCode -> CNB -> 官方
-    call :fetch_reinstall_sh %DDDIR%/reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
-    call :chmod a+x %DDDIR%/reinstall.sh
-)
+rem 下载 reinstall.sh（fetch 内部会校验，坏文件删掉重下）
+call :fetch_reinstall_sh %DDDIR%/reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
+call :chmod a+x %DDDIR%/reinstall.sh
 "%SystemDrive%\cygwin\bin\dos2unix" -q "%DDDIR%/reinstall.sh"
 echo.
 echo [dd] dir   : !DDDIR!
@@ -307,14 +302,31 @@ exit /b
 :fetch_reinstall_sh
 rem %1 = cygwin 路径（写入用），%2 = windows 路径（校验/删除用）
 rem 顺序：CNB 自建 -> %confhome%（国内为 CNB 官方镜像，境外为 GitHub）
-if exist "%~2" exit /b 0
-call :download_with_curl https://cnb.cool/sfr97/Linux/-/git/raw/main/reinstall.sh "%~1" >nul
-if exist "%~2" for %%A in ("%~2") do if %%~zA LSS 100000 del /q "%%~A"
+rem 下载到的东西必须过 :check_sh。CNB/GitHub 在限流、需要登录或被劫持时
+rem 返回的是一段 json 错误体，被当脚本执行就是 "{errcode:: command not found"
+if exist "%~2" (
+    call :check_sh "%~2"
+    if errorlevel 1 del /q "%~2" 2>nul
+)
+if not exist "%~2" (
+    call :download_with_curl https://cnb.cool/sfr97/Linux/-/git/raw/main/reinstall.sh "%~1" >nul
+    call :check_sh "%~2"
+    if errorlevel 1 del /q "%~2" 2>nul
+)
 if not exist "%~2" (
     call :download_with_curl %confhome%/reinstall.sh "%~1" >nul
-    if exist "%~2" for %%A in ("%~2") do if %%~zA LSS 100000 del /q "%%~A"
+    call :check_sh "%~2"
+    if errorlevel 1 del /q "%~2" 2>nul
 )
 if not exist "%~2" exit /b 1
+exit /b 0
+
+:check_sh
+rem %1 = windows 路径。大小 >= 100000 且含以 #! 开头的行才算拿到脚本
+if not exist "%~1" exit /b 1
+for %%A in ("%~1") do if %%~zA LSS 100000 exit /b 1
+findstr /b /l /c:"#!" "%~1" >nul 2>nul
+if errorlevel 1 exit /b 1
 exit /b 0
 
 :chmod
