@@ -202,11 +202,17 @@ call :check_cygwin_installed || (
 )
 :cygwin_ready
 
-rem 在c盘根目录下执行 cygpath -ua . 会得到 /cygdrive/c，因此末尾要有 /
-for /f %%a in ('%SystemDrive%\cygwin\bin\cygpath -ua ./') do set thisdir=%%a
-
-rem 下载 reinstall.sh（fetch 内部会校验，坏文件删掉重下）
-call :fetch_reinstall_sh %thisdir%reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
+rem cygpath 也不再调用：它同样是 cygwin 程序，刚装完的 cygwin 跑它一样可能挂死，
+rem 而且这里卡住时屏幕上不会有任何输出。路径直接用字符串拼出来。
+rem %~dp0 = C:\Users\X\Downloads\  ->  /cygdrive/c/Users/X/Downloads
+set "WD=%~dp0"
+set "WD=!WD:~0,-1!"
+set "DRV=!WD:~0,1!"
+set "WD=!WD:~2!"
+for %%d in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do if /i "!DRV!"=="%%d" set "DRV=%%d"
+set "thisdir=/cygdrive/!DRV!/!WD:\=/!"
+rem 下载 reinstall.sh（:fetch_reinstall_sh 内部会校验，坏文件删掉重下）
+call :fetch_reinstall_sh "%~dp0reinstall.sh" || goto :download_failed
 rem bash 读脚本不需要执行位；脚本来自 raw 固定 LF，不再调用 dos2unix
 
 rem %* 无法处理 --iso https://x.com/?yyy=123
@@ -251,10 +257,18 @@ goto dd_loop
 if not defined DDIMG goto dd_nodimg
 if not defined DDSP set "DDSP=1997"
 if not defined DDRP set "DDRP=1997"
-set "DDDIR="
-for /f "delims=" %%a in ('"%SystemDrive%\cygwin\bin\cygpath" -u "%~dp0."') do set "DDDIR=%%a"
+rem Build the cygwin path by string surgery. Do NOT run cygpath here: a freshly
+rem installed cygwin can hang at cygwin1.dll init even for a one-shot utility,
+rem and then the bat stalls before it even starts downloading.
+rem %~dp0 looks like C:\Users\X\Downloads\ (always ends with a backslash)
+set "WD=%~dp0"
+set "WD=!WD:~0,-1!"
+set "DRV=!WD:~0,1!"
+set "WD=!WD:~2!"
+for %%d in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do if /i "!DRV!"=="%%d" set "DRV=%%d"
+set "DDDIR=/cygdrive/!DRV!/!WD:\=/!"
 rem 下载 reinstall.sh（fetch 内部会校验，坏文件删掉重下）
-call :fetch_reinstall_sh %DDDIR%/reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
+call :fetch_reinstall_sh "%~dp0reinstall.sh" || goto :download_failed
 rem chmod / 去 CR 不再单独调用：cygwin 小工具每个都要初始化一次 cygwin1.dll，
 rem 在 Server 2008R2 + 远程桌面上偶发挂死在初始化阶段（进程在、CPU 为 0、无输出）
 rem 统一并入下面那一次 bash -lc 内部执行
@@ -325,10 +339,10 @@ echo [x] cygwin is not usable on this machine right now (bash and/or dash hang).
 echo     This is Cygwin's documented fork() limitation on Windows, triggered by
 echo     software injecting DLLs into every process: AV, Defender, TortoiseSVN...
 echo.
-echo     1^) exclude cygwin from real-time scanning, then rerun:
+echo     1. exclude cygwin from real-time scanning, then rerun:
 echo        powershell -Command "Add-MpPreference -ExclusionPath 'C:\cygwin'"
-echo     2^) reboot, then run reinstall.bat again
-echo     3^) still hangs - rebuild cygwin:
+echo     2. reboot, then run reinstall.bat again
+echo     3. still hangs - rebuild cygwin:
 echo        rmdir /s /q C:\cygwin
 echo        then run reinstall.bat again
 echo.
@@ -374,41 +388,58 @@ rem 下载失败时删除文件，防止下载了一部分导致下次运行时�
 del /q "%~2" 2>nul
 exit /b 1
 
-:download_with_curl
-rem 加 --insecure 防止以下错误
-rem curl: (77) error setting certificate verify locations:
-rem   CAfile: /etc/ssl/certs/ca-certificates.crt
-rem   CApath: none
-echo Download: %~1 %~2
-%SystemDrive%\cygwin\bin\curl -L --insecure --connect-timeout 8 --max-time 120 "%~1" -o "%~2"
-exit /b
+:dl_win
+rem %1 = url, %2 = windows path to write.
+rem Uses ONLY native Windows tools. Never a cygwin binary: a freshly installed
+rem cygwin can hang at cygwin1.dll init, and a cygwin curl stalls at 100% and
+rem never exits - which is exactly the "downloaded 241KB then froze" symptom.
+echo Download: %~1
+if exist "%~2" del /q "%~2" 2>nul
+where curl.exe >nul 2>&1
+if errorlevel 1 goto dlw_ps
+curl.exe -L --insecure --connect-timeout 10 --max-time 300 -o "%~2" "%~1"
+if exist "%~2" if not errorlevel 1 exit /b 0
+del /q "%~2" 2>nul
+:dlw_ps
+where powershell >nul 2>&1
+if errorlevel 1 goto dlw_cert
+powershell -NoProfile -Command "try{[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls11 -bor [Net.SecurityProtocolType]::Tls; $c=New-Object Net.WebClient; $c.Headers.Add('User-Agent','Mozilla/5.0'); $c.DownloadFile('%~1','%~2'); exit 0}catch{exit 1}"
+if exist "%~2" if not errorlevel 1 exit /b 0
+del /q "%~2" 2>nul
+:dlw_cert
+certutil -urlcache -f -split "%~1" "%~2" >nul 2>&1
+if exist "%~2" exit /b 0
+exit /b 1
 
 :fetch_reinstall_sh
-rem %1 = cygwin 路径（写入用），%2 = windows 路径（校验/删除用）
-rem 顺序：CNB 自建 -> GitHub 自建镜像 -> %confhome%（国内 CNB 官方镜像 / 境外 GitHub）
-rem 下载到的东西必须过 :check_sh。CNB/GitHub 在限流、需要登录或被劫持时
-rem 返回的是一段 json 错误体，被当脚本执行就是 "{errcode:: command not found"
-if exist "%~2" (
-    call :check_sh "%~2"
-    if errorlevel 1 del /q "%~2" 2>nul
-)
-if not exist "%~2" (
-    call :download_with_curl https://cnb.cool/sfr97/Linux/-/git/raw/main/reinstall.sh "%~1" >nul
-    call :check_sh "%~2"
-    if errorlevel 1 del /q "%~2" 2>nul
-)
-if not exist "%~2" (
-    call :download_with_curl https://raw.githubusercontent.com/sfr97/Linux/main/reinstall.sh "%~1" >nul
-    call :check_sh "%~2"
-    if errorlevel 1 del /q "%~2" 2>nul
-)
-if not exist "%~2" (
-    call :download_with_curl %confhome%/reinstall.sh "%~1" >nul
-    call :check_sh "%~2"
-    if errorlevel 1 del /q "%~2" 2>nul
-)
-if not exist "%~2" exit /b 1
-exit /b 0
+rem %1 = windows path to write and validate.
+rem No parenthesised blocks here: inside ( ) cmd expands %errorlevel% when the
+rem block is parsed, so "call :check_sh & if errorlevel 1 del" never deleted a
+rem bad file and a 404 JSON body got executed as the script.
+if not exist "%~1" goto fr_dl1
+call :check_sh "%~1"
+if not errorlevel 1 exit /b 0
+echo [i] local reinstall.sh failed validation, deleting and refetching
+del /q "%~1" 2>nul
+
+:fr_dl1
+call :dl_win https://cnb.cool/sfr97/Linux/-/git/raw/main/reinstall.sh "%~1"
+call :check_sh "%~1"
+if not errorlevel 1 exit /b 0
+del /q "%~1" 2>nul
+
+:fr_dl2
+call :dl_win https://raw.githubusercontent.com/sfr97/Linux/main/reinstall.sh "%~1"
+call :check_sh "%~1"
+if not errorlevel 1 exit /b 0
+del /q "%~1" 2>nul
+
+:fr_dl3
+call :dl_win %confhome%/reinstall.sh "%~1"
+call :check_sh "%~1"
+if not errorlevel 1 exit /b 0
+del /q "%~1" 2>nul
+exit /b 1
 
 :check_sh
 rem %1 = windows 路径。大小 >= 100000 且含以 #! 开头的行才算拿到脚本
