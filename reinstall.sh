@@ -459,7 +459,8 @@ is_mirror_valid() {
 # 自定义镜像目录探测，仅用于 --mirror，失败不报错
 # 用 range GET 而不是 HEAD，HEAD 在部分镜像被禁用
 is_url_alive() {
-    command curl --insecure -fsL --connect-timeout 8 --max-time 20 -r 0-0 -o /dev/null "$1" >/dev/null 2>&1
+    local tmo=${2:-20}
+    command curl --insecure -fsL --connect-timeout "${3:-8}" --max-time "$tmo" -r 0-0 -o /dev/null "$1" >/dev/null 2>&1
 }
 
 # 校验拿到的确实是 apt 的 Release 文件，挡住「任意路径都返回 200 HTML」的文档站
@@ -494,8 +495,8 @@ mirror_alt_struct=0
 # 排出来的名次基本是噪音；1MB 样本才勉强反映吞吐。
 # 另外样本小于 64KB 说明拿到的是目录页/错误页（range 被忽略），这种速度值同样无意义。
 get_mirror_speed() {
-    local out speed size
-    out=$(command curl --insecure -fsL --connect-timeout 4 --max-time 20 \
+    local out speed size tmo=${2:-20}
+    out=$(command curl --insecure -fsL --connect-timeout 4 --max-time "$tmo" \
         -r 0-1048575 -o /dev/null -w '%{speed_download} %{size_download}' "$1" 2>/dev/null) || out=
     speed=${out%% *}
     size=${out#* }
@@ -630,7 +631,7 @@ pick_cn_mirror() {
     fi
 
     local host probe speed best= best_speed=0 ok best_alt=0 need_alt=0 img_arch code label
-    local cand
+    local cand _td _f _h _sp _alt
     if [ "$in_cn" = 1 ]; then
         cand=$cn_mirror_candidates
         case "$distro:$cloud" in
@@ -652,96 +653,102 @@ pick_cn_mirror() {
     # 不加这句时，脚本会静默十几秒然后直接蹦出「使用镜像 xxx」，很像卡死。
     info "镜像测速中，自动选择最快的源 (SPEED TEST)"
 
+    # 并发探测：十几个候选串行、每站还要「探活 + 测速」两轮，最坏能磨十几分钟，
+    # 屏幕上纯静止。并发后总耗时只取决于最慢的那一个站。
+    _td=$(mktemp -d 2>/dev/null) || _td=/tmp/.mirrortest.$$
+    mkdir -p "$_td" 2>/dev/null
     for host in $cand; do
-        # 腾讯云内网域名只有 CVM 的内网 DNS 能解析，别的机器上解析是瞬时的失败。
-        # 这里先探一次，解析不到就直接跳过——否则表里会多一行「测速失败」，
-        # 而且那行会让人以为这个站坏了。
-        if [ "$host" = mirrors.tencentyun.com ]; then
-            command curl --insecure -s -o /dev/null --connect-timeout 4 --max-time 6 \
-                "https://$host/" 2>/dev/null || continue
-        fi
-        case "$distro" in
-        debian) probe=https://$host/debian/dists/$code/Release ;;
-        ubuntu) probe=https://$host/ubuntu/dists/$code/Release ;;
-        arch) probe=https://$host/archlinux/ ;;
-        archarm) probe=https://$host/archlinuxarm/ ;;
-        alpine) probe=https://$host/alpine/ ;;
-        gentoo) probe=https://$host/gentoo/ ;;
-        nixos) probe=https://$host/nix-channels/ ;;
-        opensuse) probe=https://$host/opensuse/ ;;
-        kali) probe=https://$host/kali/ ;;
-        aosc) probe=https://$host/anthon/aosc-os/ ;;
-        centos) probe=https://$host/centos-cloud/ ;;
-        almalinux) probe=https://$host/almalinux/ ;;
-        rocky) probe=https://$host/rocky/ ;;
-        fedora) probe=https://$host/fedora/ ;;
-        anolis|opencloudos|openeuler) probe=https://$host/$distro/ ;;
-        *) return 0 ;;
-        esac
-        # 调用方指定了真实文件模板就换掉目录页，测出来的才是下载速度
-        [ -n "$probe_tpl" ] && probe=${probe_tpl//@HOST@/$host}
-        # 没收录这个版本就直接跳过，不打印：测速表只列真正参与测速的站，
-        # 免得一行行「未收录…跳过」把结果挤散。
-        case "$distro" in
-        debian|ubuntu) is_repo_release "$probe" || continue ;;
-        *) is_url_alive "$probe" || continue ;;
-        esac
-
-        # 安装阶段真正要用的目录必须存在，否则安装到一半才失败
-        ok=1
-        need_alt=0
-        if [ "$cloud" = 1 ]; then
-            case "$distro" in
-            debian) is_url_alive "https://$host/debian-cdimage/cloud/$code/latest/" || ok=0 ;;
-            ubuntu)
-                case "$basearch" in
-                aarch64) img_arch=arm64 ;;
-                *) img_arch=amd64 ;;
-                esac
-                if is_url_alive "https://$host/ubuntu-cloud-images/releases/$code/release/"; then
-                    # 标准结构：ubuntu-cloud-images/releases/<codename>/release/
-                    :
-                elif is_url_alive "https://$host/ubuntu-cloud-images/$code/current/$code-server-cloudimg-$img_arch.img"; then
-                    # 官方/华为那种结构：ubuntu-cloud-images/<codename>/<日期>/ 或 current/
-                    need_alt=1
-                else
-                    ok=0
-                fi
-                ;;
-            esac
-        else
-            if [ "$distro" = ubuntu ]; then
-                case "$basearch" in
-                x86_64) is_url_alive "https://$host/ubuntu-releases/$rela/" || ok=0 ;;
-                *) is_url_alive "https://$host/ubuntu-cdimage/releases/$rela/release/" || ok=0 ;;
-                esac
+        (
+            # 腾讯云内网域名只有 CVM 的内网 DNS 能解析，别的机器上解析是瞬时的失败。
+            # 这里先探一次，解析不到就直接跳过——否则表里会多一行「测速失败」，
+            # 而且那行会让人以为这个站坏了。
+            if [ "$host" = mirrors.tencentyun.com ]; then
+                command curl --insecure -s -o /dev/null --connect-timeout 3 --max-time 5 \
+                    "https://$host/" 2>/dev/null || exit 0
             fi
-        fi
-        [ "$ok" = 1 ] || continue
+            case "$distro" in
+            debian) probe=https://$host/debian/dists/$code/Release ;;
+            ubuntu) probe=https://$host/ubuntu/dists/$code/Release ;;
+            arch) probe=https://$host/archlinux/ ;;
+            archarm) probe=https://$host/archlinuxarm/ ;;
+            alpine) probe=https://$host/alpine/ ;;
+            gentoo) probe=https://$host/gentoo/ ;;
+            nixos) probe=https://$host/nix-channels/ ;;
+            opensuse) probe=https://$host/opensuse/ ;;
+            kali) probe=https://$host/kali/ ;;
+            aosc) probe=https://$host/anthon/aosc-os/ ;;
+            centos) probe=https://$host/centos-cloud/ ;;
+            almalinux) probe=https://$host/almalinux/ ;;
+            rocky) probe=https://$host/rocky/ ;;
+            fedora) probe=https://$host/fedora/ ;;
+            anolis|opencloudos|openeuler) probe=https://$host/$distro/ ;;
+            *) exit 0 ;;
+            esac
+            # 调用方指定了真实文件模板就换掉目录页，测出来的才是下载速度
+            [ -n "$probe_tpl" ] && probe=${probe_tpl//@HOST@/$host}
+            # 没收录这个版本就直接跳过，不写结果文件：测速表只列真正参与测速的站
+            case "$distro" in
+            debian|ubuntu) is_repo_release "$probe" || exit 0 ;;
+            *) is_url_alive "$probe" 10 6 || exit 0 ;;
+            esac
+            # 安装阶段真正要用的目录必须存在，否则安装到一半才失败
+            ok=1
+            need_alt=0
+            if [ "$cloud" = 1 ]; then
+                case "$distro" in
+                debian) is_url_alive "https://$host/debian-cdimage/cloud/$code/latest/" 10 6 || ok=0 ;;
+                ubuntu)
+                    case "$basearch" in
+                    aarch64) img_arch=arm64 ;;
+                    *) img_arch=amd64 ;;
+                    esac
+                    if is_url_alive "https://$host/ubuntu-cloud-images/releases/$code/release/" 10 6; then
+                        # 标准结构：ubuntu-cloud-images/releases/<codename>/release/
+                        :
+                    elif is_url_alive "https://$host/ubuntu-cloud-images/$code/current/$code-server-cloudimg-$img_arch.img" 10 6; then
+                        # 官方/华为那种结构：ubuntu-cloud-images/<codename>/<日期>/ 或 current/
+                        need_alt=1
+                    else
+                        ok=0
+                    fi
+                    ;;
+                esac
+            else
+                if [ "$distro" = ubuntu ]; then
+                    case "$basearch" in
+                    x86_64) is_url_alive "https://$host/ubuntu-releases/$rela/" 10 6 || ok=0 ;;
+                    *) is_url_alive "https://$host/ubuntu-cdimage/releases/$rela/release/" 10 6 || ok=0 ;;
+                    esac
+                fi
+            fi
+            [ "$ok" = 1 ] || exit 0
+            speed=$(get_mirror_speed "$probe" 10)
+            printf '%s %s %s\n' "$host" "${speed:-0}" "$need_alt" > "$_td/${host//\//_}"
+        ) &
+    done
+    wait
 
-        speed=$(get_mirror_speed "$probe")
-        # 实测速度打一行出来（缩进两格，不抢主标题的视觉），单位换成 KB/s：
-        # 861824 B/S 这种数字用户还得自己换算，841 KB/s 一眼就懂。
-        # 行尾附上中文名，否则一列域名看不出哪家是阿里、哪家是南大。
+    # 按候选顺序打印，表格顺序才稳定
+    for host in $cand; do
+        _f="$_td/${host//\//_}"
+        [ -s "$_f" ] || continue
+        read -r _h _sp _alt < "$_f" || continue
         label=$(host_label "$host")
-        if [ "${speed:-0}" -ge 1024 ]; then
-            printf '  %-36s %5d KB/s   %s\n' "$host" "$((speed / 1024))" "$label" >&2
-        elif [ "${speed:-0}" -gt 0 ]; then
+        if [ "${_sp:-0}" -ge 1024 ]; then
+            printf '  %-36s %5d KB/s   %s\n' "$host" "$((_sp / 1024))" "$label" >&2
+        elif [ "${_sp:-0}" -gt 0 ]; then
             # 不到 1 KB/s 的站按 B/s 显示，否则数字会变成 0，看起来像测速失败
-            printf '  %-36s %5d B/s    %s\n' "$host" "$speed" "$label" >&2
+            printf '  %-36s %5d B/s    %s\n' "$host" "$_sp" "$label" >&2
         else
-            # 失败时补一次 HTTP 状态码：404 = 站点没这个版本，conn-fail = 连不上，
-            # 两种原因的排查方向完全不同，只写「失败」等于没说。
-            code=$(command curl --insecure -sL --connect-timeout 4 --max-time 8 \
-                -r 0-0 -o /dev/null -w '%{http_code}' "$probe" 2>/dev/null) || code=conn-fail
-            printf '  %-36s 测速失败 (HTTP %s)   %s\n' "$host" "${code:-conn-fail}" "$label" >&2
+            printf '  %-36s 测速失败   %s\n' "$host" "$label" >&2
         fi
-        if [ "${speed:-0}" -gt "$best_speed" ]; then
+        if [ "${_sp:-0}" -gt "$best_speed" ]; then
             best=$host
-            best_speed=$speed
-            best_alt=$need_alt
+            best_speed=$_sp
+            best_alt=$_alt
         fi
     done
+    rm -rf "$_td" 2>/dev/null || true
 
     # 境外 Ubuntu 云镜像：官方 CDN 往往比镜像站快，官方更快就干脆走官方
     if [ "$best_alt" != 1 ] && [ "$in_cn" = 0 ] && [ "$cloud" = 1 ] && [ "$distro" = ubuntu ] && [ -n "$best" ]; then
