@@ -4293,7 +4293,9 @@ install_grub_win() {
         https://mirrors.tuna.tsinghua.edu.cn/gnu/grub/grub-$grub_ver-for-windows.zip \
         https://mirrors.bfsu.edu.cn/gnu/grub/grub-$grub_ver-for-windows.zip \
         https://mirrors.kernel.org/gnu/grub/grub-$grub_ver-for-windows.zip; do
-        if curl -fLo $tmp/grub.zip "$u" && [ "$(wc -c < $tmp/grub.zip)" -gt 500000 ]; then
+        info "grub: $u"
+        if curl -fLo $tmp/grub.zip --connect-timeout 8 --max-time 300 \
+            --speed-limit 20000 --speed-time 20 "$u" && [ "$(wc -c < $tmp/grub.zip)" -gt 500000 ]; then
             grub_url=$u
             break
         fi
