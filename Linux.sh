@@ -11,30 +11,49 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOD_DIR="${SCRIPT_DIR}/ssh"
 _MOD_TMP=""
 
-# 加载模块：本地 ssh/ 目录优先；单管道 curl|bash 时本地没有，依次从多源 raw 拉到临时目录再 source
-load_module() {
+# 加载模块：本地 ssh/ 目录优先；单管道 curl|bash 时本地没有，多源并行下载后再 source
+# 原来是串行拉 12 个文件、每个最长 120 秒且全程无任何输出，境外机器上看起来就是卡死
+MODULES=(common sys network disk scripts optimize docker mirror panels cloudimg dd extra)
+
+fetch_module() {
     local name="$1" base
-    if [ -f "${MOD_DIR}/${name}.sh" ]; then
-        source "${MOD_DIR}/${name}.sh"
-        return 0
-    fi
-    [ -z "$_MOD_TMP" ] && _MOD_TMP="$(mktemp -d)"
     for base in "${RAW_BASES[@]}"; do
-        if curl -fsSL --retry 2 --retry-delay 2 --connect-timeout 8 --max-time 120 \
-            "${base}/${name}.sh" -o "${_MOD_TMP}/${name}.sh" 2>/dev/null; then
-            source "${_MOD_TMP}/${name}.sh"
+        if curl -fsSL --connect-timeout 6 --max-time 25 \
+            "${base}/${name}.sh" -o "${_MOD_TMP}/${name}.sh" 2>/dev/null && [ -s "${_MOD_TMP}/${name}.sh" ]; then
             return 0
         fi
     done
-    echo "模块下载失败: ${name}（cnb / gitee / gitcode 均不可达）"
     return 1
 }
 
-# 公共模块 + 功能模块
-load_module common
-for m in sys network disk scripts optimize docker mirror panels cloudimg dd extra; do
-    load_module "$m"
-done
+load_modules() {
+    local name f
+    local need=()
+    for name in "${MODULES[@]}"; do
+        [ -f "${MOD_DIR}/${name}.sh" ] || need+=("$name")
+    done
+    if [ "${#need[@]}" -gt 0 ]; then
+        [ -z "$_MOD_TMP" ] && _MOD_TMP="$(mktemp -d)"
+        echo "正在获取 ${#need[@]} 个模块（gitee/cnb 双源并行，每个最多 25 秒）..."
+        for name in "${need[@]}"; do
+            ( fetch_module "$name" && echo "  OK  ${name}" || echo "  FAIL ${name}" ) &
+        done
+        wait
+        echo "模块下载阶段结束"
+    fi
+    for name in "${MODULES[@]}"; do
+        f="${MOD_DIR}/${name}.sh"
+        [ -f "$f" ] || f="${_MOD_TMP}/${name}.sh"
+        if [ -f "$f" ]; then
+            # shellcheck disable=SC1090
+            source "$f"
+        else
+            echo "模块缺失: ${name}"
+        fi
+    done
+}
+
+load_modules
 [ -n "$_MOD_TMP" ] && trap 'rm -rf "$_MOD_TMP"' EXIT
 
 # root 软提示：信息类功能普通用户可用，修改类功能内部会再校验
