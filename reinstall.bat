@@ -16,7 +16,11 @@ set cmds_soft=dos2unix,jq,openssl,nslookup,iconv,ar
 
 rem cygwin 安装器下载前缀（gitcode，国内比 www.cygwin.com 快）
 set cygwin_setup_base=https://gitcode.com/fr97/xz/releases/download/DD
-
+rem 绝不用裸 curl / 裸 curl.exe：PATH 里一旦有 C:\cygwin\bin，命中的就是 cygwin 的
+rem curl.exe —— 它在刚装好的 cygwin 上会下完 100% 后卡死在退出阶段，cmd 永远等不到
+rem 它返回，屏幕上就停在那个 241k 的进度条。只认 System32 的原生副本。
+set "WINCURL=%SystemRoot%\System32\curl.exe"
+if not exist "%WINCURL%" set "WINCURL="
 rem cygwin 源候选（主机#路径），安装前逐个测速，谁快用谁，不分国内外
 rem 均为实测具备完整 cygwin 目录的站点
 rem 已剔除（实测 404/403/假文件/极慢）：iscas ctyun zju tencentyun cmecloud cstcloud hit njupt
@@ -395,9 +399,9 @@ rem cygwin can hang at cygwin1.dll init, and a cygwin curl stalls at 100% and
 rem never exits - which is exactly the "downloaded 241KB then froze" symptom.
 echo Download: %~1
 if exist "%~2" del /q "%~2" 2>nul
-where curl.exe >nul 2>&1
-if errorlevel 1 goto dlw_ps
-curl.exe -L --insecure --connect-timeout 10 --max-time 300 -o "%~2" "%~1"
+if not defined WINCURL goto dlw_ps
+echo [i] curl: %WINCURL%
+"%WINCURL%" -L --insecure --connect-timeout 10 --max-time 240 -o "%~2" "%~1"
 if exist "%~2" if not errorlevel 1 exit /b 0
 del /q "%~2" 2>nul
 :dlw_ps
@@ -488,9 +492,8 @@ rem %2 架构 x86 或 x86_64
 rem 每个候选下 512KB 测速，最快者写入 site
 set "site="
 set "best_spd=0"
-where curl >nul 2>&1
-if errorlevel 1 (
-    echo [WARN] curl.exe not found, skip speed test
+if not defined WINCURL (
+    echo [WARN] no native curl.exe, skip speed test
     for /f "tokens=1,2 delims=#" %%a in ("%~1") do (
         set "site=http://%%a%%b"
         exit /b 0
@@ -499,7 +502,9 @@ if errorlevel 1 (
 for %%c in (%~1) do (
     for /f "tokens=1,2 delims=#" %%a in ("%%c") do (
         set "spd=0"
-        for /f "delims=." %%s in ('curl -sL --connect-timeout 4 --max-time 8 -r 0-262143 -o NUL -w "%%{speed_download}" "http://%%a%%b/%~2/setup.xz" 2^>nul') do set "spd=%%s"
+        "%WINCURL%" -sL --connect-timeout 4 --max-time 8 -r 0-262143 -o NUL -w "%%{speed_download}" "http://%%a%%b/%~2/setup.xz" > "%TEMP%\_cygspd.txt" 2>nul
+        set "spd="
+        if exist "%TEMP%\_cygspd.txt" set /p spd=<"%TEMP%\_cygspd.txt"
         if "!spd!" == "" set "spd=0"
         echo   http://%%a%%b  !spd! B/s
         if !spd! GTR !best_spd! (
