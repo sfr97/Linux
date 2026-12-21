@@ -7,7 +7,10 @@ set confhome_cn=https://cnb.cool/bin456789/reinstall/-/git/raw/main
 rem set confhome_cn=https://www.ghproxy.cc/https://raw.githubusercontent.com/bin456789/reinstall/main
 
 set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils
-set cmds=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,nslookup,iconv,ar
+rem 核心组件：缺任意一个才判定 cygwin 未安装、需要重装
+set cmds=bash,curl,cpio,p7zip,xz,gzip,zstd
+rem 可选组件：老机器上 openssl/bind-utils 常常装不全，缺了只提示，不再触发全量重装
+set cmds_soft=dos2unix,jq,openssl,nslookup,iconv,ar
 
 rem cygwin 安装器下载前缀（gitcode，国内比 www.cygwin.com 快）
 set cygwin_setup_base=https://gitcode.com/fr97/xz/releases/download/DD
@@ -354,6 +357,13 @@ for %%c in (%cmds_space%) do (
         exit /b 1
     )
 )
+rem 可选组件缺失只提示，不判定为未安装
+set "MISSING="
+set "soft_space=%cmds_soft:,= %"
+for %%c in (%soft_space%) do (
+    if not exist "%SystemDrive%\cygwin\bin\%%c" if not exist "%SystemDrive%\cygwin\bin\%%c.exe" set "MISSING=!MISSING! %%c"
+)
+if defined MISSING echo [i] cygwin 缺少可选组件:!MISSING!  - 不影响使用，跳过重装
 exit /b 0
 
 :pick_cygwin_mirror
