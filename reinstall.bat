@@ -296,12 +296,12 @@ rem curl: (77) error setting certificate verify locations:
 rem   CAfile: /etc/ssl/certs/ca-certificates.crt
 rem   CApath: none
 echo Download: %~1 %~2
-%SystemDrive%\cygwin\bin\curl -L --insecure "%~1" -o "%~2"
+%SystemDrive%\cygwin\bin\curl -L --insecure --connect-timeout 8 --max-time 120 "%~1" -o "%~2"
 exit /b
 
 :fetch_reinstall_sh
 rem %1 = cygwin 路径（写入用），%2 = windows 路径（校验/删除用）
-rem 顺序：CNB 自建 -> %confhome%（国内为 CNB 官方镜像，境外为 GitHub）
+rem 顺序：CNB 自建 -> GitHub 自建镜像 -> %confhome%（国内 CNB 官方镜像 / 境外 GitHub）
 rem 下载到的东西必须过 :check_sh。CNB/GitHub 在限流、需要登录或被劫持时
 rem 返回的是一段 json 错误体，被当脚本执行就是 "{errcode:: command not found"
 if exist "%~2" (
@@ -310,6 +310,11 @@ if exist "%~2" (
 )
 if not exist "%~2" (
     call :download_with_curl https://cnb.cool/sfr97/Linux/-/git/raw/main/reinstall.sh "%~1" >nul
+    call :check_sh "%~2"
+    if errorlevel 1 del /q "%~2" 2>nul
+)
+if not exist "%~2" (
+    call :download_with_curl https://raw.githubusercontent.com/sfr97/Linux/main/reinstall.sh "%~1" >nul
     call :check_sh "%~2"
     if errorlevel 1 del /q "%~2" 2>nul
 )
