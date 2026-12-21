@@ -355,7 +355,7 @@ echo        rmdir /s /q C:\cygwin
 echo        then run reinstall.bat again
 echo.
 echo     Manual command (exactly what the script would run):
-echo     "!BASH!" --noprofile --norc -c "exec bash '!DDDIR!/reinstall.sh' dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
+echo     "!BASH!" --noprofile --norc -c "exec /usr/bin/bash '!DDDIR!/reinstall.sh' dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
 echo.
 exit /b 1
 
@@ -367,7 +367,7 @@ if not defined WINPS goto exec_plain
 if errorlevel 1 echo [x] reinstall.sh exited with code !errorlevel!
 exit /b
 :exec_plain
-"!BASH!" --noprofile --norc -c "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec bash '!DDDIR!/reinstall.sh' dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
+"!BASH!" --noprofile --norc -c "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec /usr/bin/bash '!DDDIR!/reinstall.sh' dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
 exit /b
 
 :dd_nodimg
