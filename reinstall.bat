@@ -30,7 +30,10 @@ rem cygwin 源候选（主机#路径），安装前逐个测速，谁快用谁�
 rem 均为实测具备完整 cygwin 目录的站点
 rem 已剔除（实测 404/403/假文件/极慢）：iscas ctyun zju tencentyun cmecloud cstcloud hit njupt
 rem   ocf.berkeley funet aarnet rackspace xtom
-set "cygwin_mirror_list=mirror.nju.edu.cn#/cygwin mirrors.ustc.edu.cn#/cygwin mirrors.aliyun.com#/cygwin mirrors.tuna.tsinghua.edu.cn#/cygwin mirrors.huaweicloud.com#/cygwin mirrors.bfsu.edu.cn#/cygwin ftp.iij.ad.jp#/pub/cygwin mirrors.dotsrc.org#/cygwin www.mirrorservice.org#/sites/sourceware.org/pub/cygwin mirror.csclub.uwaterloo.ca#/cygwin mirrors.kernel.org#/sourceware/cygwin"`r`nrem 腾讯两个源会把 http 302 到 https，老 TLS 栈的机器一律 12039 connection error，`r`nrem 所以从测速候选里摘出来，只放在所有源之后当最后的兜底。`r`nset "cygwin_mirror_list_last=mirrors.tencent.com#/cygwin mirrors.cloud.tencent.com#/cygwin"
+set "cygwin_mirror_list=mirror.nju.edu.cn#/cygwin mirrors.ustc.edu.cn#/cygwin mirrors.aliyun.com#/cygwin mirrors.tuna.tsinghua.edu.cn#/cygwin mirrors.huaweicloud.com#/cygwin mirrors.bfsu.edu.cn#/cygwin ftp.iij.ad.jp#/pub/cygwin mirrors.dotsrc.org#/cygwin www.mirrorservice.org#/sites/sourceware.org/pub/cygwin mirror.csclub.uwaterloo.ca#/cygwin mirrors.kernel.org#/sourceware/cygwin"
+rem 腾讯两个源会把 http 302 到 https，老 TLS 栈的机器一律 12039 connection error，
+rem 所以从测速候选里摘出来，只放在所有源之后当最后的兜底。
+set "cygwin_mirror_list_last=mirrors.tencent.com#/cygwin mirrors.cloud.tencent.com#/cygwin"
 rem Win7/8 已 EOL，只能用 cygwin-archive（实测只有南大和 kernel.org 有 32 位归档）
 set "cygwin_mirror_list_eol=mirror.nju.edu.cn#/sourceware/cygwin-archive/20221123 mirrors.kernel.org#/sourceware/cygwin-archive/20221123"
 
@@ -132,13 +135,13 @@ call :check_cygwin_installed || (
 
     set CygwinEOL=1
 
-    echo !SystemArch! | find "ARM" > nul
+    echo !SystemArch! | "%WINFSTR%" /c:"ARM" >nul
     if not errorlevel 1 (
         if !BuildNumber! GEQ 22000 (
             set CygwinEOL=0
         )
     ) else (
-        echo !SystemArch! | find "AMD64" > nul
+        echo !SystemArch! | "%WINFSTR%" /c:"AMD64" >nul
         if not errorlevel 1 (
             if !BuildNumber! GEQ 9600 (
                 set CygwinEOL=0
@@ -208,7 +211,12 @@ call :check_cygwin_installed || (
             for /f "tokens=1,2 delims=#" %%a in ("%%m") do set "trylist=!trylist! http://%%a%%b"
         )
     )
-    if !CygwinEOL! == 0 (`r`n        for %%m in (!cygwin_mirror_list_last!) do (`r`n            for /f "tokens=1,2 delims=#" %%a in ("%%m") do set "trylist=!trylist! http://%%a%%b"`r`n        )`r`n    )`r`n    for %%s in (!trylist!) do (
+    if !CygwinEOL! == 0 (
+        for %%m in (!cygwin_mirror_list_last!) do (
+            for /f "tokens=1,2 delims=#" %%a in ("%%m") do set "trylist=!trylist! http://%%a%%b"
+        )
+    )
+    for %%s in (!trylist!) do (
         if not exist "%SystemDrive%\cygwin\bin\bash.exe" (
             echo [i] cygwin setup via %%s
             start /wait setup-!CygwinArch!.exe ^
@@ -541,6 +549,7 @@ for %%c in (%~1) do (
         "%WINCURL%" -sL --connect-timeout 4 --max-time 8 -r 0-262143 -o NUL -w "%%{speed_download}" "http://%%a%%b/%~2/setup.xz" > "%TEMP%\_cygspd.txt" 2>nul
         set "spd="
         if exist "%TEMP%\_cygspd.txt" set /p spd=<"%TEMP%\_cygspd.txt"
+        for /f "tokens=1 delims=." %%n in ("!spd!") do set "spd=%%n"
         if "!spd!" == "" set "spd=0"
         echo   http://%%a%%b  !spd! B/s
         if !spd! GTR !best_spd! (
