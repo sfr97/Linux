@@ -9,7 +9,7 @@ rem set confhome_cn=https://www.ghproxy.cc/https://raw.githubusercontent.com/bin
 set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils,rebase,dash
 rem 只有这两个缺了才真正去装 cygwin。其余组件缺失一律只提示，绝不重装 ——
 rem 老机器上 openssl/bind-utils 常年装不全，一触发就是全量重装并卡在 50% 左右
-set cmds=bash,curl
+set cmds=bash
 rem dd 阶段会用到这些，缺了只警告（不影响 netboot / alpine 等非 dd 模式）
 set cmds_tool=cpio,p7zip,xz,gzip,zstd
 set cmds_soft=dos2unix,jq,openssl,nslookup,iconv,ar
@@ -30,7 +30,7 @@ rem cygwin 源候选（主机#路径），安装前逐个测速，谁快用谁�
 rem 均为实测具备完整 cygwin 目录的站点
 rem 已剔除（实测 404/403/假文件/极慢）：iscas ctyun zju tencentyun cmecloud cstcloud hit njupt
 rem   ocf.berkeley funet aarnet rackspace xtom
-set "cygwin_mirror_list=mirrors.tencent.com#/cygwin mirrors.cloud.tencent.com#/cygwin mirrors.ustc.edu.cn#/cygwin mirror.nju.edu.cn#/cygwin repo.huaweicloud.com#/cygwin mirrors.tuna.tsinghua.edu.cn#/cygwin mirrors.bfsu.edu.cn#/cygwin mirrors.aliyun.com#/cygwin ftp.iij.ad.jp#/pub/cygwin mirrors.dotsrc.org#/cygwin www.mirrorservice.org#/sites/sourceware.org/pub/cygwin mirror.csclub.uwaterloo.ca#/cygwin mirrors.kernel.org#/sourceware/cygwin"
+set "cygwin_mirror_list=mirror.nju.edu.cn#/cygwin mirrors.ustc.edu.cn#/cygwin mirrors.aliyun.com#/cygwin mirrors.tuna.tsinghua.edu.cn#/cygwin mirrors.huaweicloud.com#/cygwin mirrors.bfsu.edu.cn#/cygwin ftp.iij.ad.jp#/pub/cygwin mirrors.dotsrc.org#/cygwin www.mirrorservice.org#/sites/sourceware.org/pub/cygwin mirror.csclub.uwaterloo.ca#/cygwin mirrors.kernel.org#/sourceware/cygwin"`r`nrem 腾讯两个源会把 http 302 到 https，老 TLS 栈的机器一律 12039 connection error，`r`nrem 所以从测速候选里摘出来，只放在所有源之后当最后的兜底。`r`nset "cygwin_mirror_list_last=mirrors.tencent.com#/cygwin mirrors.cloud.tencent.com#/cygwin"
 rem Win7/8 已 EOL，只能用 cygwin-archive（实测只有南大和 kernel.org 有 32 位归档）
 set "cygwin_mirror_list_eol=mirror.nju.edu.cn#/sourceware/cygwin-archive/20221123 mirrors.kernel.org#/sourceware/cygwin-archive/20221123"
 
@@ -188,7 +188,9 @@ call :check_cygwin_installed || (
         exit /b 1
     )
 
-    rem 安装 Cygwin：先对候选源逐个测速（512KB 取样），选最快的
+    rem 安装 Cygwin：先测速选最快的源，失败就按序换源重试。
+    rem 只用一个源会踩死：个别源对老 TLS 栈回 12039（connection error），
+    rem 或者缺某个包，setup 一次 --only-site 失败就整个中止。
     if !CygwinEOL! == 1 (
         set "cand_list=!cygwin_mirror_list_eol!"
     ) else (
@@ -196,18 +198,32 @@ call :check_cygwin_installed || (
     )
     call :pick_cygwin_mirror "!cand_list!" !CygwinArch!
     echo Use cygwin site: !site!
-    start /wait setup-!CygwinArch!.exe ^
-        --allow-unsupported-windows ^
-        --quiet-mode ^
-        --only-site ^
-        --site !site! ^
-        --root %SystemDrive%\cygwin ^
-        --local-package-dir %~dp0cygwin-local-package-dir ^
-        --packages %pkgs%
-
-    rem 检查 Cygwin 是否成功安装
-    if errorlevel 1 goto :install_cygwin_failed
-    call :check_cygwin_installed || goto :install_cygwin_failed
+    set "trylist=!site!"
+    if !CygwinEOL! == 1 (
+        for %%m in (!cygwin_mirror_list_eol!) do (
+            for /f "tokens=1,2 delims=#" %%a in ("%%m") do set "trylist=!trylist! http://%%a%%b"
+        )
+    ) else (
+        for %%m in (!cygwin_mirror_list!) do (
+            for /f "tokens=1,2 delims=#" %%a in ("%%m") do set "trylist=!trylist! http://%%a%%b"
+        )
+    )
+    if !CygwinEOL! == 0 (`r`n        for %%m in (!cygwin_mirror_list_last!) do (`r`n            for /f "tokens=1,2 delims=#" %%a in ("%%m") do set "trylist=!trylist! http://%%a%%b"`r`n        )`r`n    )`r`n    for %%s in (!trylist!) do (
+        if not exist "%SystemDrive%\cygwin\bin\bash.exe" (
+            echo [i] cygwin setup via %%s
+            start /wait setup-!CygwinArch!.exe ^
+                --allow-unsupported-windows ^
+                --quiet-mode ^
+                --only-site ^
+                --site %%s ^
+                --root %SystemDrive%\cygwin ^
+                --local-package-dir %~dp0cygwin-local-package-dir ^
+                --packages %pkgs%
+            if exist "%SystemDrive%\cygwin\bin\bash.exe" goto :cygwin_ready
+            echo [i] that site failed, trying next
+        )
+    )
+    goto :install_cygwin_failed
 )
 :cygwin_ready
 
@@ -472,7 +488,17 @@ echo Download failed.
 exit /b 1
 
 :install_cygwin_failed
-echo Failed to install Cygwin.
+echo.
+echo [x] Failed to install Cygwin - every mirror in the list was tried.
+echo     Everything above that says "connection error: 12039" means this machine's
+echo     TLS stack cannot talk to that mirror (Tencent mirrors redirect http -^> https).
+echo     What to do:
+echo       1. rerun - the next run starts from the fastest mirror again
+echo       2. if every mirror answers 12039, this box cannot do https at all;
+echo          run the script on another Windows box and copy C:\cygwin over, or
+echo          install Cygwin manually once, then rerun (it will be detected and skipped)
+echo       3. a half written C:\cygwin is fine - setup resumes/overwrites
+echo.
 exit /b 1
 
 :check_cygwin_installed
