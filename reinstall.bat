@@ -7,9 +7,11 @@ set confhome_cn=https://cnb.cool/bin456789/reinstall/-/git/raw/main
 rem set confhome_cn=https://www.ghproxy.cc/https://raw.githubusercontent.com/bin456789/reinstall/main
 
 set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils
-rem 核心组件：缺任意一个才判定 cygwin 未安装、需要重装
-set cmds=bash,curl,cpio,p7zip,xz,gzip,zstd
-rem 可选组件：老机器上 openssl/bind-utils 常常装不全，缺了只提示，不再触发全量重装
+rem 只有这两个缺了才真正去装 cygwin。其余组件缺失一律只提示，绝不重装 ——
+rem 老机器上 openssl/bind-utils 常年装不全，一触发就是全量重装并卡在 50% 左右
+set cmds=bash,curl
+rem dd 阶段会用到这些，缺了只警告（不影响 netboot / alpine 等非 dd 模式）
+set cmds_tool=cpio,p7zip,xz,gzip,zstd
 set cmds_soft=dos2unix,jq,openssl,nslookup,iconv,ar
 
 rem cygwin 安装器下载前缀（gitcode，国内比 www.cygwin.com 快）
@@ -81,6 +83,7 @@ if not errorlevel 1 (
     set mirror=http://mirrors.kernel.org
 )
 
+if /i "%REINSTALL_SKIP_CYGWIN%"=="1" goto :cygwin_ready
 call :check_cygwin_installed || (
     rem win10 arm 支持运行 x86 软件
     rem win11 arm 支持运行 x86 和 x86_64 软件
@@ -197,6 +200,7 @@ call :check_cygwin_installed || (
     if errorlevel 1 goto :install_cygwin_failed
     call :check_cygwin_installed || goto :install_cygwin_failed
 )
+:cygwin_ready
 
 rem 在c盘根目录下执行 cygpath -ua . 会得到 /cygdrive/c，因此末尾要有 /
 for /f %%a in ('%SystemDrive%\cygwin\bin\cygpath -ua ./') do set thisdir=%%a
@@ -357,13 +361,18 @@ for %%c in (%cmds_space%) do (
         exit /b 1
     )
 )
-rem 可选组件缺失只提示，不判定为未安装
+rem 非核心组件缺失只汇总提示，绝不触发重装
 set "MISSING="
-set "soft_space=%cmds_soft:,= %"
-for %%c in (%soft_space%) do (
+for %%c in (%cmds_tool:,= %) do (
     if not exist "%SystemDrive%\cygwin\bin\%%c" if not exist "%SystemDrive%\cygwin\bin\%%c.exe" set "MISSING=!MISSING! %%c"
 )
-if defined MISSING echo [i] cygwin 缺少可选组件:!MISSING!  - 不影响使用，跳过重装
+if defined MISSING echo [i] cygwin 缺少 dd 工具:!MISSING!  - 只有 dd 模式用到，仍跳过重装
+set "MISSING="
+for %%c in (%cmds_soft:,= %) do (
+    if not exist "%SystemDrive%\cygwin\bin\%%c" if not exist "%SystemDrive%\cygwin\bin\%%c.exe" set "MISSING=!MISSING! %%c"
+)
+if defined MISSING echo [i] cygwin 缺少可选组件:!MISSING!  - 跳过重装
+exit /b 0
 exit /b 0
 
 :pick_cygwin_mirror
