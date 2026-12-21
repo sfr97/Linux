@@ -51,3 +51,13 @@ bash <(curl -fsSL https://github.com/sfr97/Linux/raw/main/Linux.sh)
 ## 镜像同步
 
 main 分支推送后，由 cnb 流水线自动同步到 Gitee / GitCode / GitHub 镜像仓。
+
+## Windows 上 bat 卡住的处理
+
+部分老系统（Server 2008R2 + 远程桌面）上，bat 单独启动的 cygwin 小工具（`chmod` / `dos2unix`）会挂在 `cygwin1.dll` 初始化阶段：进程在、CPU 为 0、无任何输出，表现为 reinstall.sh 下载完（约 241 KB）之后就不动了。脚本本身没坏，手动跑一行即可继续：
+
+```cmd
+C:\cygwin\bin\bash.exe -lc "cd /cygdrive/c/Users/Administrator/Downloads && chmod +x reinstall.sh && exec bash ./reinstall.sh dd --img='<镜像直链>' --ssh-port=1997 --rdp-port=1997"
+```
+
+新版 `reinstall.bat` 已把 `chmod` 与去 CR 合并进一次 `bash -lc` 调用，不再单独启动 cygwin 小工具。

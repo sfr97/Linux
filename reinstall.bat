@@ -200,7 +200,7 @@ for /f %%a in ('%SystemDrive%\cygwin\bin\cygpath -ua ./') do set thisdir=%%a
 
 rem 下载 reinstall.sh（fetch 内部会校验，坏文件删掉重下）
 call :fetch_reinstall_sh %thisdir%reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
-call :chmod a+x %thisdir%reinstall.sh
+rem bash 读脚本不需要执行位；脚本来自 raw 固定 LF，不再调用 dos2unix
 
 rem %* 无法处理 --iso https://x.com/?yyy=123
 rem 为每个参数添加引号，使参数正确传递到 bash
@@ -209,9 +209,9 @@ rem     set "param=!param! "%%~a""
 rem )
 
 rem 转成 unix 格式，避免用户用 windows 记事本编辑后换行符不对
-%SystemDrive%\cygwin\bin\dos2unix -q '%thisdir%reinstall.sh'
+rem （上文已说明：不调用 dos2unix，避免 cygwin 小工具挂死）
 
-rem 用 bash 运行
+rem 用 bash 运行（-lc 加载 /etc/profile，确保 PATH 完整）
 rem %SystemDrive%\cygwin\bin\bash -l %thisdir%reinstall.sh %* 运行后会清屏
 rem 因此不能用 -l
 rem 这就需要在 reinstall.sh 里运行 source /etc/profile
@@ -248,14 +248,15 @@ set "DDDIR="
 for /f "delims=" %%a in ('"%SystemDrive%\cygwin\bin\cygpath" -u "%~dp0."') do set "DDDIR=%%a"
 rem 下载 reinstall.sh（fetch 内部会校验，坏文件删掉重下）
 call :fetch_reinstall_sh %DDDIR%/reinstall.sh "%~dp0reinstall.sh" || goto :download_failed
-call :chmod a+x %DDDIR%/reinstall.sh
-"%SystemDrive%\cygwin\bin\dos2unix" -q "%DDDIR%/reinstall.sh"
+rem chmod / 去 CR 不再单独调用：cygwin 小工具每个都要初始化一次 cygwin1.dll，
+rem 在 Server 2008R2 + 远程桌面上偶发挂死在初始化阶段（进程在、CPU 为 0、无输出）
+rem 统一并入下面那一次 bash -lc 内部执行
 echo.
 echo [dd] dir   : !DDDIR!
 echo [dd] image : !DDIMG!
 echo [dd] ssh   : !DDSP!   rdp : !DDRP!
 echo.
-"%SystemDrive%\cygwin\bin\bash" -c "export PATH=/usr/bin:/bin:$PATH; cd '!DDDIR!' && exec bash ./reinstall.sh dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
+"%SystemDrive%\cygwin\bin\bash.exe" -lc "cd '!DDDIR!' && chmod +x reinstall.sh && sed -i 's/\r$//' reinstall.sh && exec bash ./reinstall.sh dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
 exit /b
 
 :dd_nodimg
