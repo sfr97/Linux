@@ -21,6 +21,11 @@ rem curl.exe —— 它在刚装好的 cygwin 上会下完 100% 后卡死在退�
 rem 它返回，屏幕上就停在那个 241k 的进度条。只认 System32 的原生副本。
 set "WINCURL=%SystemRoot%\System32\curl.exe"
 if not exist "%WINCURL%" set "WINCURL="
+rem 同理：findstr / powershell / certutil 也一律走绝对路径。裸名字要经过 PATH 查找，
+rem 而这类机器的 PATH 里常排着 C:\cygwin\b 里的同名程序，一命中就卡在 DLL 初始化。
+set "WINFSTR=%SystemRoot%\System32\findstr.exe"
+set "WINPS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%WINPS%" set "WINPS="
 rem cygwin 源候选（主机#路径），安装前逐个测速，谁快用谁，不分国内外
 rem 均为实测具备完整 cygwin 目录的站点
 rem 已剔除（实测 404/403/假文件/极慢）：iscas ctyun zju tencentyun cmecloud cstcloud hit njupt
@@ -61,7 +66,7 @@ if not exist geoip (
 )
 
 rem 判断是否有 loc=
-findstr /c:"loc=" geoip >nul
+"%WINFSTR%" /c:"loc=" geoip >nul
 if errorlevel 1 (
     echo Invalid geoip file
     del geoip
@@ -69,14 +74,14 @@ if errorlevel 1 (
 )
 
 rem 检查是否国内
-findstr /c:"loc=CN" geoip >nul
+"%WINFSTR%" /c:"loc=CN" geoip >nul
 if not errorlevel 1 (
     rem mirrors.tuna.tsinghua.edu.cn 会强制跳转 https
     set mirror=http://mirror.nju.edu.cn
     if defined confhome_cn (
         set confhome=!confhome_cn!
     ) else if defined github_proxy (
-        echo !confhome! | findstr /c:"://raw.githubusercontent.com/" >nul
+        echo !confhome! | "%WINFSTR%" /c:"://raw.githubusercontent.com/" >nul
         if not errorlevel 1 (
             set confhome=!confhome:http://=https://!
             set confhome=!confhome:https://raw.githubusercontent.com=%github_proxy%!
@@ -290,8 +295,7 @@ rem with a hard timeout, never let the user stare at a frozen window, and if
 rem bash is dead but dash works, run rebaseall (the documented fix) and retry.
 set "BASH=%SystemDrive%\cygwin\bin\bash.exe"
 set "DASH=%SystemDrive%\cygwin\bin\dash.exe"
-where powershell >nul 2>&1
-if errorlevel 1 goto bash_warm_ok
+if not defined WINPS goto bash_warm_ok
 set "wtry=0"
 :bash_warm
 set /a wtry+=1
@@ -300,9 +304,9 @@ if !wtry! EQU 2 set "wtms=60000"
 if !wtry! EQU 3 set "wtms=120000"
 echo [i] bash probe !wtry!/3 (timeout !wtms! ms) ...
 del /q "%~dp0_warm.log" "%~dp0_warm.err" 2>nul
-powershell -NoProfile -Command "$p=Start-Process -FilePath '!BASH!' -ArgumentList '--noprofile','--norc','-c','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(!wtms!)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+"%WINPS%" -NoProfile -Command "$p=Start-Process -FilePath '!BASH!' -ArgumentList '--noprofile','--norc','-c','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(!wtms!)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
 if errorlevel 1 goto bash_warm_retry
-findstr /c:"CYGWIN-OK" "%~dp0_warm.log" >nul 2>&1
+"%WINFSTR%" /c:"CYGWIN-OK" "%~dp0_warm.log" >nul 2>&1
 if not errorlevel 1 goto bash_warm_ok
 :bash_warm_retry
 if !wtry! GEQ 3 goto bash_dead
@@ -314,20 +318,20 @@ goto bash_warm
 echo [x] bash did not answer in 20s / 60s / 120s.
 echo [i] probing dash - it needs far less fork than bash ...
 del /q "%~dp0_warm.log" "%~dp0_warm.err" 2>nul
-powershell -NoProfile -Command "$p=Start-Process -FilePath '!DASH!' -ArgumentList '-c','echo DASH-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(30000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+"%WINPS%" -NoProfile -Command "$p=Start-Process -FilePath '!DASH!' -ArgumentList '-c','echo DASH-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(30000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
 if errorlevel 1 goto cygwin_broken
-findstr /c:"DASH-OK" "%~dp0_warm.log" >nul 2>&1
+"%WINFSTR%" /c:"DASH-OK" "%~dp0_warm.log" >nul 2>&1
 if errorlevel 1 goto cygwin_broken
 echo [i] dash is alive, bash is not - classic fork / dll-rebase problem.
 if not exist "%SystemDrive%\cygwin\usr\bin\rebaseall" goto cygwin_norebase
 echo [i] running rebaseall, rewrites dll base addresses (1-3 min) ...
 del /q "%~dp0_rebase.log" "%~dp0_rebase.err" 2>nul
-powershell -NoProfile -Command "$p=Start-Process -FilePath '!DASH!' -ArgumentList '-c','/usr/bin/rebaseall -v' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_rebase.log' -RedirectStandardError '%~dp0_rebase.err'; if($p.WaitForExit(360000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+"%WINPS%" -NoProfile -Command "$p=Start-Process -FilePath '!DASH!' -ArgumentList '-c','/usr/bin/rebaseall -v' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_rebase.log' -RedirectStandardError '%~dp0_rebase.err'; if($p.WaitForExit(360000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
 echo [i] rebaseall finished, retrying bash ...
 del /q "%~dp0_warm.log" "%~dp0_warm.err" 2>nul
-powershell -NoProfile -Command "$p=Start-Process -FilePath '!BASH!' -ArgumentList '--noprofile','--norc','-c','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(90000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+"%WINPS%" -NoProfile -Command "$p=Start-Process -FilePath '!BASH!' -ArgumentList '--noprofile','--norc','-c','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(90000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
 if errorlevel 1 goto cygwin_broken
-findstr /c:"CYGWIN-OK" "%~dp0_warm.log" >nul 2>&1
+"%WINFSTR%" /c:"CYGWIN-OK" "%~dp0_warm.log" >nul 2>&1
 if errorlevel 1 goto cygwin_broken
 echo [i] rebaseall fixed it, bash is alive.
 goto bash_warm_ok
@@ -358,9 +362,8 @@ exit /b 1
 :bash_warm_ok
 echo [i] starting reinstall.sh ...
 echo [i] 每 30 秒会打印一行 [hb]：有 [hb]、无新输出 = bash 活着但卡在内部命令
-where powershell >nul 2>&1
-if errorlevel 1 goto exec_plain
-powershell -NoProfile -Command "$sw=[Diagnostics.Stopwatch]::StartNew(); $a=@('--noprofile','--norc','-c','export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec bash ''!DDDIR!/reinstall.sh'' dd --img=''!DDIMG!'' --ssh-port=!DDSP! --rdp-port=!DDRP!'); try{$p=Start-Process -FilePath '!BASH!' -ArgumentList $a -PassThru -NoNewWindow -ErrorAction Stop}catch{ Write-Host '[x] cannot start bash:' $_.Exception.Message; exit 9 }; while(-not $p.WaitForExit(30000)){ Write-Host ('[hb] reinstall.sh running, ' + [int]$sw.Elapsed.TotalSeconds + 's') }; exit $p.ExitCode"
+if not defined WINPS goto exec_plain
+"%WINPS%" -NoProfile -Command "$sw=[Diagnostics.Stopwatch]::StartNew(); $a=@('--noprofile','--norc','-c','export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec bash ''!DDDIR!/reinstall.sh'' dd --img=''!DDIMG!'' --ssh-port=!DDSP! --rdp-port=!DDRP!'); try{$p=Start-Process -FilePath '!BASH!' -ArgumentList $a -PassThru -NoNewWindow -ErrorAction Stop}catch{ Write-Host '[x] cannot start bash:' $_.Exception.Message; exit 9 }; while(-not $p.WaitForExit(30000)){ Write-Host ('[hb] reinstall.sh running, ' + [int]$sw.Elapsed.TotalSeconds + 's') }; exit $p.ExitCode"
 if errorlevel 1 echo [x] reinstall.sh exited with code !errorlevel!
 exit /b
 :exec_plain
@@ -389,10 +392,10 @@ echo Downloading: %~1 %~2
 del /q "%~2" 2>nul
 if exist "%~2" (echo Cannot delete %~2 & exit /b 1)
 
-certutil -urlcache -f -split "%~1" "%~2" >nul
+"%SystemRoot%\System32\certutil.exe" -urlcache -f -split "%~1" "%~2" >nul
 if not errorlevel 1 if exist "%~2" exit /b 0
 
-certutil -urlcache -split "%~1" "%~2" >nul
+"%SystemRoot%\System32\certutil.exe" -urlcache -split "%~1" "%~2" >nul
 if not errorlevel 1 if exist "%~2" exit /b 0
 
 rem 下载失败时删除文件，防止下载了一部分导致下次运行时跳过了下载
@@ -412,13 +415,12 @@ echo [i] curl: %WINCURL%
 if exist "%~2" if not errorlevel 1 exit /b 0
 del /q "%~2" 2>nul
 :dlw_ps
-where powershell >nul 2>&1
-if errorlevel 1 goto dlw_cert
-powershell -NoProfile -Command "try{[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls11 -bor [Net.SecurityProtocolType]::Tls; $c=New-Object Net.WebClient; $c.Headers.Add('User-Agent','Mozilla/5.0'); $c.DownloadFile('%~1','%~2'); exit 0}catch{exit 1}"
+if not defined WINPS goto dlw_cert
+"%WINPS%" -NoProfile -Command "try{[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls11 -bor [Net.SecurityProtocolType]::Tls; $c=New-Object Net.WebClient; $c.Headers.Add('User-Agent','Mozilla/5.0'); $c.DownloadFile('%~1','%~2'); exit 0}catch{exit 1}"
 if exist "%~2" if not errorlevel 1 exit /b 0
 del /q "%~2" 2>nul
 :dlw_cert
-certutil -urlcache -f -split "%~1" "%~2" >nul 2>&1
+"%SystemRoot%\System32\certutil.exe" -urlcache -f -split "%~1" "%~2" >nul 2>&1
 if exist "%~2" exit /b 0
 exit /b 1
 
@@ -456,7 +458,8 @@ exit /b 1
 rem %1 = windows 路径。大小 >= 100000 且含以 #! 开头的行才算拿到脚本
 if not exist "%~1" exit /b 1
 for %%A in ("%~1") do if %%~zA LSS 100000 exit /b 1
-findstr /b /l /c:"#!" "%~1" >nul 2>nul
+if not defined WINPS exit /b 0
+"%WINPS%" -NoProfile -Command "$f='%~1'; $r=[IO.File]::OpenRead($f); $b=New-Object byte[] 2; $n=$r.Read($b,0,2); $r.Close(); if($n -eq 2 -and $b[0] -eq 35 -and $b[1] -eq 33){exit 0}else{exit 1}"
 if errorlevel 1 exit /b 1
 exit /b 0
 
