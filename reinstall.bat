@@ -263,8 +263,46 @@ echo [dd] dir   : !DDDIR!
 echo [dd] image : !DDIMG!
 echo [dd] ssh   : !DDSP!   rdp : !DDRP!
 echo.
+
+rem Right after a fresh cygwin install, bash.exe sometimes hangs at cygwin1.dll
+rem init (process alive, 0% CPU, no output) on Server 2008R2/2012, especially
+rem over RDP or with AV running. Warm it up with a hard timeout so the user is
+rem never left staring at a frozen window: 20s -> kill -> retry, 3 tries max.
+where powershell >nul 2>&1
+if errorlevel 1 goto bash_warm_ok
+set "wtry=0"
+timeout /t 3 >nul
+:bash_warm
+set /a wtry+=1
+if !wtry! EQU 1 set "wtsec=20"
+if !wtry! EQU 2 set "wtsec=60"
+if !wtry! EQU 3 set "wtsec=120"
+set /a wtms=!wtsec!*1000
+echo [i] cygwin bash warm-up, attempt !wtry!/3 (timeout !wtsec!s) ...
+del /q "%~dp0_warm.log" 2>nul
+powershell -NoProfile -Command "$p=Start-Process -FilePath '%SystemDrive%\cygwin\bin\bash.exe' -ArgumentList '-lc','echo CYGWIN-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(!wtms!)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
+if not errorlevel 1 goto bash_warm_ok
+if !wtry! GEQ 3 goto bash_hung
+echo [i] bash did not answer, killed it, retrying with longer timeout ...
+timeout /t 3 >nul
+goto bash_warm
+
+:bash_warm_ok
+echo [i] bash is ready, starting reinstall.sh ...
 "%SystemDrive%\cygwin\bin\bash.exe" -lc "cd '!DDDIR!' && chmod +x reinstall.sh && sed -i 's/\r$//' reinstall.sh && exec bash ./reinstall.sh dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
 exit /b
+
+:bash_hung
+echo.
+echo [x] cygwin bash did not start after 3 attempts (20s + 60s + 120s).
+echo     Symptom: bash.exe hangs at cygwin1.dll init - process alive, 0%% CPU, no output.
+echo     Common on Server 2008R2/2012 with AV, or right after a fresh cygwin install.
+echo.
+echo     Option 1: close AV real-time protection, then rerun reinstall.bat
+echo     Option 2: run this manually in the same window (copy the whole line):
+echo     "%SystemDrive%\cygwin\bin\bash.exe" -lc "cd '!DDDIR!' ^&^& chmod +x reinstall.sh ^&^& bash ./reinstall.sh dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
+echo.
+exit /b 1
 
 :dd_nodimg
 echo [x] dd mode needs --img argument
