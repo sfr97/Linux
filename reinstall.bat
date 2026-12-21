@@ -363,7 +363,7 @@ exit /b 1
 echo [i] starting reinstall.sh ...
 echo [i] 每 30 秒会打印一行 [hb]：有 [hb]、无新输出 = bash 活着但卡在内部命令
 if not defined WINPS goto exec_plain
-"%WINPS%" -NoProfile -Command "$sw=[Diagnostics.Stopwatch]::StartNew(); $a=@('--noprofile','--norc','-c','export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec bash ''!DDDIR!/reinstall.sh'' dd --img=''!DDIMG!'' --ssh-port=!DDSP! --rdp-port=!DDRP!'); try{$p=Start-Process -FilePath '!BASH!' -ArgumentList $a -PassThru -NoNewWindow -ErrorAction Stop}catch{ Write-Host '[x] cannot start bash:' $_.Exception.Message; exit 9 }; while(-not $p.WaitForExit(30000)){ Write-Host ('[hb] reinstall.sh running, ' + [int]$sw.Elapsed.TotalSeconds + 's') }; exit $p.ExitCode"
+"%WINPS%" -NoProfile -Command "$sw=[Diagnostics.Stopwatch]::StartNew(); $a=@('--noprofile','--norc','-c','export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec /usr/bin/bash ''!DDDIR!/reinstall.sh'' dd --img=''!DDIMG!'' --ssh-port=!DDSP! --rdp-port=!DDRP!'); try{$p=Start-Process -FilePath '!BASH!' -ArgumentList $a -PassThru -NoNewWindow -ErrorAction Stop}catch{ Write-Host '[x] cannot start bash:' $_.Exception.Message; exit 9 }; while(-not $p.WaitForExit(30000)){ Write-Host ('[hb] reinstall.sh running, ' + [int]$sw.Elapsed.TotalSeconds + 's') }; exit $p.ExitCode"
 if errorlevel 1 echo [x] reinstall.sh exited with code !errorlevel!
 exit /b
 :exec_plain
