@@ -357,6 +357,13 @@ exit /b 1
 
 :bash_warm_ok
 echo [i] starting reinstall.sh ...
+echo [i] 每 30 秒会打印一行 [hb]：有 [hb]、无新输出 = bash 活着但卡在内部命令
+where powershell >nul 2>&1
+if errorlevel 1 goto exec_plain
+powershell -NoProfile -Command "$sw=[Diagnostics.Stopwatch]::StartNew(); $a=@('--noprofile','--norc','-c','export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec bash ''!DDDIR!/reinstall.sh'' dd --img=''!DDIMG!'' --ssh-port=!DDSP! --rdp-port=!DDRP!'); try{$p=Start-Process -FilePath '!BASH!' -ArgumentList $a -PassThru -NoNewWindow -ErrorAction Stop}catch{ Write-Host '[x] cannot start bash:' $_.Exception.Message; exit 9 }; while(-not $p.WaitForExit(30000)){ Write-Host ('[hb] reinstall.sh running, ' + [int]$sw.Elapsed.TotalSeconds + 's') }; exit $p.ExitCode"
+if errorlevel 1 echo [x] reinstall.sh exited with code !errorlevel!
+exit /b
+:exec_plain
 "!BASH!" --noprofile --norc -c "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; exec bash '!DDDIR!/reinstall.sh' dd --img='!DDIMG!' --ssh-port=!DDSP! --rdp-port=!DDRP!"
 exit /b
 
@@ -366,7 +373,7 @@ exit /b 1
 
 :no_dd_mode
 rem 其他模式：原来的 %* 转发
-%SystemDrive%\cygwin\bin\bash %thisdir%reinstall.sh %*
+%SystemDrive%\cygwin\bin\bash --noprofile --norc %thisdir%reinstall.sh %*
 exit /b
 
 rem bits 要求有 Content-Length 才能下载
