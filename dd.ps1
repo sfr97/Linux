@@ -108,14 +108,17 @@ try {
         -RedirectStandardError "$work\_probe.err"
     if (-not $probe.WaitForExit($ProbeTimeoutSec * 1000)) {
         try { $probe.Kill() } catch { }
-        Die "bash 在 ${ProbeTimeoutSec}s 内没有响应（cygwin1.dll 初始化卡住：把 C:\cygwin 加入 Defender 排除项后重试）"
+        Write-Host "[!] bash 探测超时 —— 但不中止，直接交给 bash 跑（下面有 30s 心跳）" -ForegroundColor Yellow
+        Write-Host "[!] 若长时间只有 [hb]：powershell -Command `"Add-MpPreference -ExclusionPath 'C:\cygwin'`" 后重启再试" -ForegroundColor Yellow
     }
 } catch {
-    Die "无法启动 bash: $($_.Exception.Message)"
+    Write-Host "[!] 启动探测进程失败: $($_.Exception.Message) —— 继续直接执行" -ForegroundColor Yellow
 }
 $probeOut = ''
 if (Test-Path -LiteralPath "$work\_probe.log") { $probeOut = (Get-Content -LiteralPath "$work\_probe.log" -Raw) }
-if ($probeOut -notmatch 'CYGWIN-OK') { Die "bash 启动但没输出 CYGWIN-OK，日志：$work\_probe.log" }
+if ($probeOut -notmatch 'CYGWIN-OK') {
+    Write-Host "[!] 探测没拿到 CYGWIN-OK（日志 $work\_probe.log）—— 继续执行，不中止" -ForegroundColor Yellow
+}
 Say 'bash ok'
 
 # ---- 开始执行 --------------------------------------------------------------

@@ -339,7 +339,14 @@ timeout /t 3 >nul
 goto bash_warm
 
 :bash_dead
-echo [x] bash did not answer in 20s / 60s / 120s.
+echo [i] bash 探测 20s/60s/120s 都没回话：先别下结论。
+echo [i] 本机实测过：用 Start-Process 探测 cygwin 常常误判，手工直接调却能跑。
+echo [i] 所以这里不再中止，直接把脚本交给 bash；下面每 30 秒一行 [hb]，真卡住一定看得见。
+echo [i] 若长时间只有 [hb] 没有别的输出，按提示把 C:\cygwin 加进 Defender 排除项再重跑。
+echo.
+goto bash_warm_ok
+
+echo [i] (unreachable) dash probe / rebaseall branch below is kept for reference
 echo [i] probing dash - it needs far less fork than bash ...
 del /q "%~dp0_warm.log" "%~dp0_warm.err" 2>nul
 "%WINPS%" -NoProfile -Command "$p=Start-Process -FilePath '!DASH!' -ArgumentList '-c','echo DASH-OK' -PassThru -WindowStyle Hidden -RedirectStandardOutput '%~dp0_warm.log' -RedirectStandardError '%~dp0_warm.err'; if($p.WaitForExit(30000)){ exit 0 } else { try{$p.Kill()}catch{}; exit 1 }"
