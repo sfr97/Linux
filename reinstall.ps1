@@ -1,4 +1,4 @@
-<#
+﻿<#
   reinstall.ps1 - Windows 全环境通用的一键 dd 重装启动器
 
   为什么写这个：

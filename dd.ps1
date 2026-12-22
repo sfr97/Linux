@@ -1,4 +1,4 @@
-<#
+﻿<#
   dd.ps1 - Windows 上一键跑 reinstall.sh（dd 模式）
 
   为什么要有这个文件：reinstall.bat 是 cmd 批处理，Server 2016 / 精简系统上
