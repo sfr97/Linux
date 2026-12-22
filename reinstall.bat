@@ -159,12 +159,12 @@ call :check_cygwin_installed || (
 
     rem ?? Cygwin
     set site=!mirror!!dir!
-    rem non-EOL: multi mirrors; EOL(Win7/8): single mirror as before
-    set site_args=
-    if !CygwinEOL! == 0 (
+    rem always pass at least one --site, otherwise setup says 'No package repository site(s) specified'
+    set site_args=--site !site!
+    rem non-EOL and CN mirrors known: use the whole list, setup falls back in order
+    if !CygwinEOL! == 0 if defined cn_sites (
+        set site_args=
         for %%S in (!cn_sites!) do set site_args=!site_args! --site %%S
-    ) else (
-        set site_args=--site !site!
     )
 
     start /wait setup-!CygwinArch!.exe ^
