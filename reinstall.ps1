@@ -31,17 +31,24 @@ param(
     [string]$BatArgs
 )
 
-# bat 会把原始命令行塞进 -BatArgs，在这里解析成 -Img/-SshPort/-RdpPort
+# bat 会把原始命令行塞进 -BatArgs。按 Windows 规则分词（双引号内不拆），
+# 含 dd + --img 走 dd 模式；其余（ubuntu/debian/... + 任意参数）原样透传给 bash。
+$script:Passthrough = $null
 if ($BatArgs) {
-    $tok = $BatArgs -split '\s+' | Where-Object { $_ -ne '' -and $_ -ne 'dd' }
-    for ($i = 0; $i -lt $tok.Count; $i++) {
-        $t = $tok[$i]
-        if ($t -match '^--img=(.+)$') { $Img = $Matches[1].Trim('"') }
-        elseif ($t -match '^--ssh-port=(\d+)$') { $SshPort = [int]$Matches[1] }
-        elseif ($t -match '^--rdp-port=(\d+)$') { $RdpPort = [int]$Matches[1] }
-        elseif ($t -eq '--img' -and $i+1 -lt $tok.Count) { $Img = $tok[++$i].Trim('"') }
-        elseif ($t -eq '--ssh-port' -and $i+1 -lt $tok.Count) { $SshPort = [int]$tok[++$i] }
-        elseif ($t -eq '--rdp-port' -and $i+1 -lt $tok.Count) { $RdpPort = [int]$tok[++$i] }
+    $tok = [regex]::Matches($BatArgs, '"[^"]*"|\S+') | ForEach-Object { $_.Value.Trim('"') } | Where-Object { $_ -ne '' }
+    $isDd = ($tok -contains 'dd') -and (($tok -join ' ') -match '--img')
+    if ($isDd) {
+        for ($i = 0; $i -lt $tok.Count; $i++) {
+            $t = $tok[$i]
+            if ($t -match '^--img=(.+)$') { $Img = $Matches[1] }
+            elseif ($t -match '^--ssh-port=(\d+)$') { $SshPort = [int]$Matches[1] }
+            elseif ($t -match '^--rdp-port=(\d+)$') { $RdpPort = [int]$Matches[1] }
+            elseif ($t -eq '--img' -and $i+1 -lt $tok.Count) { $Img = $tok[++$i] }
+            elseif ($t -eq '--ssh-port' -and $i+1 -lt $tok.Count) { $SshPort = [int]$tok[++$i] }
+            elseif ($t -eq '--rdp-port' -and $i+1 -lt $tok.Count) { $RdpPort = [int]$tok[++$i] }
+        }
+    } else {
+        $script:Passthrough = $tok
     }
 }
 
@@ -208,8 +215,8 @@ function ConvertTo-CygPath([string]$p) {
 }
 
 # ---- 参数检查 ---------------------------------------------------------------
-if (-not $Img) {
-    Die '缺少 -Img 参数。用法：powershell -File reinstall.ps1 -Img "https://.../x.vhd.gz"'
+if (-not $Img -and -not $script:Passthrough) {
+    Die '缺少参数。dd 模式：-Img "https://..."；其他模式直接透传，例如 reinstall.bat ubuntu 26.04 --ssh-port 1997 --ssh-key "ssh-ed25519 ..."'
 }
 
 # ---- 探测 bash（不中止） -----------------------------------------------------
@@ -237,12 +244,18 @@ Say 'bash ok'
 # ---- 开始执行 --------------------------------------------------------------
 $cygSh = ConvertTo-CygPath $sh
 Say "script : $cygSh"
-Say "image  : $Img"
-Say "ports  : ssh=$SshPort rdp=$RdpPort"
+if ($script:Passthrough) {
+    Say "mode   : passthrough -> $($script:Passthrough -join ' ')"
+    # Start-Process 用空格拼接参数，含空格的元素要补回引号
+    $quoted = $script:Passthrough | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
+    $bashArgs = @('--noprofile', '--norc', $cygSh) + $quoted
+} else {
+    Say "image  : $Img"
+    Say "ports  : ssh=$SshPort rdp=$RdpPort"
+    $bashArgs = @('--noprofile', '--norc', $cygSh, 'dd', "--img=$Img", '--ssh-port', "$SshPort", '--rdp-port', "$RdpPort")
+}
 Write-Host '[i] starting reinstall.sh - 每 30 秒一行 [hb] 表示父进程还活着' -ForegroundColor Yellow
 Write-Host ''
-
-$bashArgs = @('--noprofile', '--norc', $cygSh, 'dd', "--img=$Img", '--ssh-port', "$SshPort", '--rdp-port', "$RdpPort")
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath $bash -ArgumentList $bashArgs -PassThru -NoNewWindow
 while (-not $p.WaitForExit(30000)) {
