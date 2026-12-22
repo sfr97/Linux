@@ -8,6 +8,8 @@ rem set confhome_cn=https://www.ghproxy.cc/https://raw.githubusercontent.com/bin
 
 set pkgs=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,bind-utils,libiconv,binutils
 set cmds=curl,cpio,p7zip,dos2unix,jq,xz,gzip,zstd,openssl,nslookup,iconv,ar
+rem cygwin mirrors, ordered by measured speed; setup tries them in this order after the primary site
+set cn_sites=https://mirrors.cloud.tencent.com/cygwin https://mirrors.bfsu.edu.cn/cygwin https://mirrors.tuna.tsinghua.edu.cn/cygwin https://mirror.sjtu.edu.cn/cygwin
 
 rem 65001 ??????
 
@@ -53,8 +55,6 @@ findstr /c:"loc=CN" geoip >nul
 if not errorlevel 1 (
     rem mirrors.tuna.tsinghua.edu.cn ????? https
     set mirror=http://mirror.nju.edu.cn
-    rem cygwin mirrors for CN, ordered by measured speed, setup falls back in order
-    set cn_sites=https://mirrors.cloud.tencent.com/cygwin https://mirrors.bfsu.edu.cn/cygwin https://mirrors.tuna.tsinghua.edu.cn/cygwin https://mirror.sjtu.edu.cn/cygwin http://mirror.nju.edu.cn/sourceware/cygwin
     if defined confhome_cn (
         set confhome=!confhome_cn!
     ) else if defined github_proxy (
@@ -163,7 +163,6 @@ call :check_cygwin_installed || (
     set site_args=--site !site!
     rem non-EOL and CN mirrors known: use the whole list, setup falls back in order
     if !CygwinEOL! == 0 if defined cn_sites (
-        set site_args=
         for %%S in (!cn_sites!) do set site_args=!site_args! --site %%S
     )
 
