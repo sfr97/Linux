@@ -1,3 +1,4 @@
+*.exe -text
 *.bat -text
 *.cmd -text
 *.sh text eol=lf

@@ -53,6 +53,8 @@ findstr /c:"loc=CN" geoip >nul
 if not errorlevel 1 (
     rem mirrors.tuna.tsinghua.edu.cn 会强制跳转 https
     set mirror=http://mirror.nju.edu.cn
+    rem ?? cygwin ?,???????,setup ???????
+    set cn_sites=https://mirrors.cloud.tencent.com/cygwin https://mirrors.bfsu.edu.cn/cygwin https://mirrors.tuna.tsinghua.edu.cn/cygwin https://mirror.sjtu.edu.cn/cygwin http://mirror.nju.edu.cn/sourceware/cygwin
     if defined confhome_cn (
         set confhome=!confhome_cn!
     ) else if defined github_proxy (
@@ -139,8 +141,12 @@ call :check_cygwin_installed || (
     rem 也就无法用 https://www.cygwin.com/setup-x86_64.exe?xxx=20250101 强制每天刷新缓存
 
     rem 下载 Cygwin
+    rem prefer the installer hosted in this repo (multi-line CDN), fall back to cygwin.com
     if not exist setup-!CygwinArch!.exe (
-        call :download http://www.cygwin.com/setup-!CygwinArch!.exe %~dp0setup-!CygwinArch!.exe || goto :download_failed
+        call :download %confhome%/cygwin/setup-!CygwinArch!.exe %~dp0setup-!CygwinArch!.exe
+        if not exist setup-!CygwinArch!.exe (
+            call :download http://www.cygwin.com/setup-!CygwinArch!.exe %~dp0setup-!CygwinArch!.exe || goto :download_failed
+        )
     )
 
     rem 少于 1M 视为无效
@@ -153,11 +159,19 @@ call :check_cygwin_installed || (
 
     rem 安装 Cygwin
     set site=!mirror!!dir!
+    rem ? EOL ???,EOL(Win7/8) ????
+    set site_args=
+    if !CygwinEOL! == 0 (
+        for %%S in (!cn_sites!) do set site_args=!site_args! --site %%S
+    ) else (
+        set site_args=--site !site!
+    )
+
     start /wait setup-!CygwinArch!.exe ^
         --allow-unsupported-windows ^
         --quiet-mode ^
         --only-site ^
-        --site !site! ^
+        !site_args! ^
         --root %SystemDrive%\cygwin ^
         --local-package-dir %~dp0cygwin-local-package-dir ^
         --packages %pkgs%
