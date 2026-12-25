@@ -21,7 +21,10 @@ rem https://support.microsoft.com/en-us/topic/update-to-enable-tls-1-1-and-tls-1
 rem ??????????
 rem ?????https
 rem ??????
-cd /d %~dp0
+pushd "%~dp0" || (
+    echo Cannot switch to script directory.
+    exit /b 1
+)
 
 rem ??????????
 fltmc >nul 2>&1
@@ -39,7 +42,7 @@ rem )
 rem ?? geoip
 if not exist geoip (
     rem www.cloudflare.com/dash.cloudflare.com ???????????,????????
-    call :download http://www.qualcomm.cn/cdn-cgi/trace %~dp0geoip || goto :download_failed
+    call :download http://www.qualcomm.cn/cdn-cgi/trace "%~dp0geoip" || goto :download_failed
 )
 
 rem ????? loc=
@@ -142,18 +145,22 @@ call :check_cygwin_installed || (
 
     rem ?? Cygwin
     rem prefer the installer hosted in this repo (multi-line CDN), fall back to cygwin.com
-    if not exist setup-!CygwinArch!.exe (
-        call :download %confhome%/cygwin/setup-!CygwinArch!.exe %~dp0setup-!CygwinArch!.exe
-        if not exist setup-!CygwinArch!.exe (
-            call :download http://www.cygwin.com/setup-!CygwinArch!.exe %~dp0setup-!CygwinArch!.exe || goto :download_failed
-        )
+    if not exist "setup-!CygwinArch!.exe" (
+        call :download %confhome%/cygwin/setup-!CygwinArch!.exe "%~dp0setup-!CygwinArch!.exe"
+    )
+    rem drop html error page or partial download so the fallback below can run
+    if exist "setup-!CygwinArch!.exe" (
+        for %%A in ("setup-!CygwinArch!.exe") do if %%~zA LSS 1048576 del /q "setup-!CygwinArch!.exe"
+    )
+    if not exist "setup-!CygwinArch!.exe" (
+        call :download http://www.cygwin.com/setup-!CygwinArch!.exe "%~dp0setup-!CygwinArch!.exe" || goto :download_failed
     )
 
     rem ?? 1M ????
     rem ?? IP ?????,???? exe,???? html
-    for %%A in (setup-!CygwinArch!.exe) do if %%~zA LSS 1048576 (
-        echo Invalid Cgywin installer
-        del setup-!CygwinArch!.exe
+    for %%A in ("setup-!CygwinArch!.exe") do if %%~zA LSS 1048576 (
+        echo Invalid Cygwin installer
+        del /q "setup-!CygwinArch!.exe"
         exit /b 1
     )
 
@@ -172,7 +179,7 @@ call :check_cygwin_installed || (
         --only-site ^
         !site_args! ^
         --root %SystemDrive%\cygwin ^
-        --local-package-dir %~dp0cygwin-local-package-dir ^
+        --local-package-dir "%~dp0cygwin-local-package-dir" ^
         --packages %pkgs%
 
     rem ?? Cygwin ??????
@@ -180,13 +187,13 @@ call :check_cygwin_installed || (
     call :check_cygwin_installed || goto :install_cygwin_failed
 )
 
-rem ?c??????? cygpath -ua . ??? /cygdrive/c,?????? /
-for /f %%a in ('%SystemDrive%\cygwin\bin\cygpath -ua ./') do set thisdir=%%a
-
 rem ?? reinstall.sh
-if not exist reinstall.sh (
-    call :download_with_curl %confhome%/reinstall.sh %thisdir%reinstall.sh || goto :download_failed
-    call :chmod a+x %thisdir%reinstall.sh
+rem validate an existing reinstall.sh first; re-download when missing or invalid
+call :check_sh "%~dp0reinstall.sh"
+if errorlevel 1 (
+    del /q "%~dp0reinstall.sh" 2>nul
+    call :download_with_curl %confhome%/reinstall.sh reinstall.sh || goto :download_failed
+    call :check_sh "%~dp0reinstall.sh" || goto :download_failed
 )
 
 rem %* ???? --iso https://x.com/?yyy=123
@@ -195,15 +202,14 @@ rem for %%a in (%*) do (
 rem     set "param=!param! "%%~a""
 rem )
 
-rem ?? unix ??,????? windows ???????????
-%SystemDrive%\cygwin\bin\dos2unix -q '%thisdir%reinstall.sh'
-
-rem ? bash ??
-rem %SystemDrive%\cygwin\bin\bash -l %thisdir%reinstall.sh %* ??????
-rem ????? -l
-rem ????? reinstall.sh ??? source /etc/profile
-rem ???? export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH
-%SystemDrive%\cygwin\bin\bash %thisdir%reinstall.sh %*
+rem %* must not be forwarded while delayed expansion is enabled: exclamation
+rem marks in passwords or ssh keys would be eaten. Disable it for the final
+rem invocation only. chmod and CR cleanup run inside one single bash process:
+rem starting separate cygwin helper processes (chmod / dos2unix) may hang at
+rem cygwin1.dll init on old systems (Server 2008R2 + RDP), leaving the script
+rem stuck silently after reinstall.sh was downloaded.
+setlocal DisableDelayedExpansion
+"%SystemDrive%\cygwin\bin\bash.exe" -c "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH; chmod +x reinstall.sh && sed -i 's/\r$//' reinstall.sh && exec bash ./reinstall.sh \"$@\"" bash %*
 exit /b
 
 rem bits ??? Content-Length ????
@@ -217,7 +223,7 @@ rem certutil ?? windows Defender ??
 rem windows server 2019 ????? certutil ??
 echo Downloading: %~1 %~2
 del /q "%~2" 2>nul
-if exist "%~2" (echo Cannot delete %~2 & exit /b 1)
+if exist "%~2" (echo Cannot delete "%~2" & exit /b 1)
 
 certutil -urlcache -f -split "%~1" "%~2" >nul
 if not errorlevel 1 if exist "%~2" exit /b 0
@@ -235,12 +241,22 @@ rem curl: (77) error setting certificate verify locations:
 rem   CAfile: /etc/ssl/certs/ca-certificates.crt
 rem   CApath: none
 echo Download: %~1 %~2
-%SystemDrive%\cygwin\bin\curl -L --insecure "%~1" -o "%~2"
+del /q "%~2" 2>nul
+%SystemDrive%\cygwin\bin\curl -fSL --insecure --connect-timeout 10 --max-time 300 "%~1" -o "%~2"
 exit /b
 
-:chmod
-%SystemDrive%\cygwin\bin\chmod "%~1" "%~2"
-exit /b
+:check_sh
+rem %1 = path to reinstall.sh; valid when size >= 100000 bytes and line 1 is a shebang
+rem delayed expansion must be off here, a literal exclamation mark would be eaten
+setlocal DisableDelayedExpansion
+set "sh_file=%~1"
+if not exist "%sh_file%" goto :check_sh_fail
+for %%A in ("%sh_file%") do if %%~zA LSS 100000 goto :check_sh_fail
+findstr /b /l /c:"#!" "%sh_file%" >nul 2>nul
+if errorlevel 1 goto :check_sh_fail
+exit /b 0
+:check_sh_fail
+exit /b 1
 
 :download_failed
 echo Download failed.
