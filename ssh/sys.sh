@@ -1,6 +1,13 @@
 # 用途：系统操作菜单：主机名 / 时区 / 内核 / 系统信息等
 # -*- sys 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
 
+# ===== 可改配置 =====
+# 第 20 项「1 仓库默认」的公钥来源：填一个直链（GitHub / Gitee / CNB / 任意 http 地址）就优先用它，
+# 留空则依次回落到 cnb → github → gitee 三个仓库的 ssh/authorized_keys。
+# 可以填 raw 直链，也可以直接填 GitHub/Gitee/CNB 的 blob 网页链接（脚本会自动转 raw）
+# 例：SSH_PUBKEY_URL="https://raw.githubusercontent.com/用户名/仓库/main/ssh/authorized_keys"
+SSH_PUBKEY_URL=""
+
 system_menu() {
     clear
     echo "=== 小宋系统操作菜单 ==="
@@ -1302,14 +1309,35 @@ replace_ssh_key() {
         [ -n "$pub" ] || echo -e "${RED}  没读到内容，跳过公钥${NC}"
         ;;
     *)
-        for base in "${bases[@]}"; do
-            pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
+        if [ -n "${SSH_PUBKEY_URL:-}" ]; then
+            url="$SSH_PUBKEY_URL"
+            case "$url" in
+                *cnb.cool*/blob/*)
+                    url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
+                    ;;
+                https://github.com/*/blob/*)
+                    url=$(printf '%s' "$url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
+                    ;;
+                https://gitee.com/*/blob/*)
+                    url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
+                    ;;
+            esac
+            echo "  公钥来源：$url"
+            pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "$url" 2>/dev/null \
                 | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-            [ -n "$pub" ] && break
-        done
+            [ -n "$pub" ] || echo -e "${YELLOW}  这个链接没取到内容，回落到三个仓库源${NC}"
+        fi
+        if [ -z "$pub" ]; then
+            for base in "${bases[@]}"; do
+                pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
+                    | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+                [ -n "$pub" ] && break
+            done
+        fi
         [ -n "$pub" ] || {
             echo -e "${RED}  没取到公钥：仓库 ssh/authorized_keys 没有有效行，或三个源都不可达${NC}"
             echo "  把公钥贴进 https://cnb.cool/sfr97/Linux/-/blob/main/ssh/authorized_keys 后重试"
+            echo "  或在脚本顶部给 SSH_PUBKEY_URL 填一个公钥直链"
         }
         ;;
     esac
