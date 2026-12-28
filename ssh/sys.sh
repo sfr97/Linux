@@ -33,6 +33,7 @@ system_menu() {
     echo "18. 查看ipv4在线主机数量"
     echo "19. 查看ipv6(64段)在线主机数量"
     echo "20. 一键替换SSH公/私密钥"
+    echo "21. 一键删除SSH公/私密钥"
     echo "q. 返回上级菜单"
 }
 
@@ -1147,6 +1148,7 @@ system_run() {
         18) scan_ipv4 ;;
         19) scan_ipv6 ;;
         20) replace_ssh_key ;;
+        21) delete_ssh_key ;;
         q) break ;;
         *) echo -e "${RED}无效选项${NC}"; sleep 1 ;;
         esac
@@ -1248,6 +1250,141 @@ apply_ssh_privkey() {
         fi
     fi
     return 0
+}
+
+# 菜单1-21 一键删除 SSH 公钥 / 私钥：按编号挑，删前自动备份
+delete_ssh_key() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
+        sleep 2
+        return 1
+    fi
+
+    local f=/root/.ssh/authorized_keys i=0 line fp p n sel idx skip tmpk bak deleted
+    local -a lines=() privs=() want=()
+    echo -e "${CYAN}================ 删除 SSH 密钥 ================${NC}"
+
+    echo -e "${YELLOW}[1/2] 现有公钥：$f${NC}"
+    if [ -s "$f" ]; then
+        tmpk=$(mktemp)
+        while IFS= read -r line; do
+            case "$line" in ''|'#'*) continue ;; esac
+            i=$((i+1))
+            printf '%s\n' "$line" > "$tmpk"
+            fp=$(ssh-keygen -lf "$tmpk" 2>/dev/null | awk '{print $2" "$3}')
+            [ -n "$fp" ] || fp="(解析不出指纹)"
+            echo "  $i. $fp"
+            lines+=("$line")
+        done < "$f"
+        rm -f "$tmpk"
+        [ "$i" -gt 0 ] || echo "  （只有注释，没有可删的公钥）"
+    else
+        echo "  （文件不存在或为空）"
+    fi
+
+    echo
+    echo -e "${YELLOW}[2/2] 现有私钥：/root/.ssh/${NC}"
+    for p in /root/.ssh/id_*; do
+        [ -f "$p" ] || continue
+        case "$p" in *.pub) continue ;; *.bak.*|*.bak) continue ;; esac
+        privs+=("$p")
+        echo "  ${#privs[@]}. $(basename "$p")  $(stat -c%s "$p" 2>/dev/null) 字节  $(head -1 "$p" 2>/dev/null | grep -o 'BEGIN [A-Z ]*PRIVATE KEY' || echo '未知类型')"
+    done
+    [ "${#privs[@]}" -gt 0 ] || echo "  （没有私钥文件）"
+
+    echo
+    echo -e "${CYAN}------------------------------------------------${NC}"
+    read -p "删除哪几把公钥（编号，逗号分隔；a=全删；回车=不动）: " sel
+    if [ "$sel" = "a" ] || [ "$sel" = "A" ]; then
+        want=(ALL)
+    elif [ -n "$sel" ]; then
+        for n in $(printf '%s' "$sel" | tr ',，' '  '); do
+            case "$n" in
+                ''|*[!0-9]*) echo -e "${RED}  跳过非法编号：$n${NC}" ;;
+                *) [ "$n" -ge 1 ] && [ "$n" -le "$i" ] && want+=("$n") \
+                     || echo -e "${RED}  编号 $n 超出范围（1-$i）${NC}" ;;
+            esac
+        done
+    fi
+    read -p "删除哪几把私钥（编号，逗号分隔；a=全删；回车=不动）: " sel
+
+    if [ "${#want[@]}" -eq 0 ] && [ -z "$sel" ]; then
+        echo -e "${YELLOW}什么都没选，退出${NC}"
+        read -p "按回车返回"
+        return 0
+    fi
+
+    # ---- 删公钥 ----
+    deleted=0
+    if [ "${#want[@]}" -gt 0 ] && [ "$i" -gt 0 ]; then
+        bak="$f.bak.$(date +%Y%m%d-%H%M%S)"
+        cp -a "$f" "$bak"
+        tmpk=$(mktemp)
+        grep -E '^[[:space:]]*#' "$f" >> "$tmpk" 2>/dev/null
+        idx=0
+        for line in "${lines[@]}"; do
+            idx=$((idx+1))
+            skip=0
+            if [ "${want[0]}" != "ALL" ]; then
+                for n in "${want[@]}"; do [ "$n" = "$idx" ] && skip=1; done
+            else
+                skip=1
+            fi
+            if [ "$skip" = 1 ]; then
+                deleted=$((deleted+1))
+            else
+                printf '%s\n' "$line" >> "$tmpk"
+            fi
+        done
+        cat "$tmpk" > "$f"
+        rm -f "$tmpk"
+        chmod 600 "$f"
+        chown root:root "$f" 2>/dev/null || true
+        command -v restorecon >/dev/null 2>&1 && restorecon "$f" 2>/dev/null
+        echo -e "${GREEN}公钥已删除 $deleted 把${NC} [备份：$bak]"
+        echo "  authorized_keys 现在剩 $(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null) 把公钥"
+        # 全删后可能锁死自己的检查
+        if [ "$(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null)" = "0" ]; then
+            local pwa
+            pwa=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication"{print $2; exit}')
+            if [ "$pwa" = "no" ]; then
+                echo -e "${RED}警告：公钥已清空，而密码登录是关闭的，退出就登不进来了${NC}"
+                read -p "要还原备份吗？(y/N): " sel
+                case "$sel" in
+                    y|Y) cp -a "$bak" "$f"; echo -e "${GREEN}已还原${NC}" ;;
+                    *) echo -e "${YELLOW}保留清空结果，请注意还有别的登录方式${NC}" ;;
+                esac
+            else
+                echo -e "${YELLOW}  提示：公钥清空了，密码登录仍是开的，可以先用密码登录${NC}"
+            fi
+        fi
+    fi
+
+    # ---- 删私钥 ----
+    if [ -n "$sel" ]; then
+        deleted=0
+        if [ "$sel" = "a" ] || [ "$sel" = "A" ]; then
+            for p in "${privs[@]}"; do
+                cp -a "$p" "$p.bak.$(date +%Y%m%d-%H%M%S)" && rm -f "$p" && deleted=$((deleted+1))
+            done
+        else
+            for n in $(printf '%s' "$sel" | tr ',，' '  '); do
+                case "$n" in ''|*[!0-9]*) echo -e "${RED}  跳过非法编号：$n${NC}" ;; esac
+                [ "$n" -ge 1 ] 2>/dev/null && [ "$n" -le "${#privs[@]}" ] 2>/dev/null || continue
+                p="${privs[$((n-1))]}"
+                [ -f "$p" ] || continue
+                cp -a "$p" "$p.bak.$(date +%Y%m%d-%H%M%S)" && rm -f "$p" && deleted=$((deleted+1))
+            done
+        fi
+        echo -e "${GREEN}私钥已删除 $deleted 个${NC}（都留了 .bak 备份）"
+    fi
+
+    echo
+    echo -e "${CYAN}================ 剩余 ================${NC}"
+    echo "  公钥：$(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null) 把"
+    echo "  私钥：$(ls /root/.ssh/id_* 2>/dev/null | grep -v '\.pub$' | grep -v '\.bak' | wc -l) 个"
+    echo "  authorized_keys 改动即时生效，不用重启 sshd"
+    read -p "按回车返回"
 }
 
 # 菜单1-20 一键替换 SSH 密钥：先问公钥，回车后接着问私钥，两个都有内容就是替换成功
