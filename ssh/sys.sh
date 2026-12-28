@@ -33,7 +33,8 @@ system_menu() {
     echo "18. 查看ipv4在线主机数量"
     echo "19. 查看ipv6(64段)在线主机数量"
     echo "20. 一键替换SSH公/私密钥"
-    echo "21. 一键删除SSH公/私密钥"
+    echo "21. 一键添加SSH公钥（追加）"
+    echo "22. 一键删除SSH公/私密钥"
     echo "q. 返回上级菜单"
 }
 
@@ -1148,7 +1149,8 @@ system_run() {
         18) scan_ipv4 ;;
         19) scan_ipv6 ;;
         20) replace_ssh_key ;;
-        21) delete_ssh_key ;;
+        21) add_ssh_pubkey ;;
+        22) delete_ssh_key ;;
         q) break ;;
         *) echo -e "${RED}无效选项${NC}"; sleep 1 ;;
         esac
@@ -1250,6 +1252,168 @@ apply_ssh_privkey() {
         fi
     fi
     return 0
+}
+
+# 读取一个公钥，结果放在 PUB_INPUT（支持公钥串/直链/github:用户名/gitlab:用户名/纯用户名/本地路径）
+read_pubkey() {
+    local url line default low site guser
+    PUB_INPUT=""
+    echo "---------------- SSH 公钥设置 ----------------"
+    echo "支持以下格式："
+    echo "  1. 直接粘贴公钥字符串"
+    echo "     ssh-rsa AAAAB3NzaC1yc2EAAA..."
+    echo "     ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..."
+    echo "     ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAA..."
+    echo "     可以一次粘多行（一行一把），粘完按一次空行结束"
+    echo "  2. 公钥文件直链"
+    echo "     http://example.com/id_rsa.pub"
+    echo "     https://example.com/id_rsa.pub"
+    echo "  3. 从代码托管平台获取"
+    echo "     github:your_username"
+    echo "     gitlab:your_username"
+    echo "  4. 直接输入 GitHub 用户名（自动识别）"
+    echo "     例如: sfr97 → 自动转换为 github:sfr97"
+    echo "  5. 本地公钥文件路径"
+    echo "     /root/.ssh/id_ed25519.pub"
+    echo "------------------------------------------------"
+    echo -e "${RED}输入 q 或 0 跳过（不换公钥，authorized_keys 保持原样）${NC}"
+    echo "------------------------------------------------"
+    default="${SSH_PUBKEY_URL:-}"
+    read -p "请输入SSH公钥${default:+ [$default]}：" url
+    [ -z "$url" ] && url="$default"
+    case "$url" in
+    ""|q|Q|0)
+        echo -e "${YELLOW}  已跳过公钥${NC}"
+        ;;
+    *)
+        # 1. 直接粘的公钥字符串（可多行，空行或 END 结束）
+        if printf '%s' "$url" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256) '; then
+            PUB_INPUT="$url"
+            while IFS= read -r line; do
+                case "$line" in
+                    ""|[Ee][Nn][Dd]|$'\e[F'|$'\eOF'|$'\e[4~') break ;;
+                esac
+                PUB_INPUT="${PUB_INPUT}"$'\n'"$line"
+            done
+        # 5. 本地文件路径
+        elif [ -f "$url" ]; then
+            echo "  读取本地文件：$url"
+            PUB_INPUT=$(cat "$url" 2>/dev/null)
+            [ -n "$PUB_INPUT" ] || echo -e "${RED}  文件是空的，跳过公钥${NC}"
+        else
+            # 2/3/4 统一成下载地址
+            low=$(printf '%s' "$url" | tr 'A-Z' 'a-z')
+            case "$low" in
+            gh:*|github:*|gl:*|gitlab:*)
+                site="${low%%:*}"
+                case "$site" in
+                    gh|github) site=github ;;
+                    gl|gitlab) site=gitlab ;;
+                esac
+                guser="${url#*:}"
+                if [ -z "$guser" ]; then
+                    echo -e "${RED}  缺少用户名：要写成 github:用户名${NC}"
+                    url=""
+                else
+                    url="https://${site}.com/${guser}.keys"
+                fi
+                ;;
+            http://*|https://*|file://*)
+                ;;
+            *)
+                if printf '%s' "$url" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
+                    echo -e "${GREEN}  自动识别为 GitHub 用户名，转换为：github:$url${NC}"
+                    url="https://github.com/${url}.keys"
+                else
+                    echo -e "${RED}  认不出这个输入。只接受：公钥字符串 / http(s) 链接 / github:用户名 / gitlab:用户名 / 纯用户名 / 本地文件路径${NC}"
+                    url=""
+                fi
+                ;;
+            esac
+            if [ -n "$url" ]; then
+                case "$url" in
+                    *cnb.cool*/blob/*)
+                        url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
+                        ;;
+                    https://github.com/*/blob/*)
+                        url=$(printf '%s' "$url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
+                        ;;
+                    https://gitee.com/*/blob/*)
+                        url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
+                        ;;
+                esac
+                echo "  下载地址：$url"
+                PUB_INPUT=$(curl -fsSL --connect-timeout 8 --max-time 30 "$url" 2>/dev/null \
+                    | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+                [ -n "$PUB_INPUT" ] || echo -e "${RED}  这个地址没取到公钥内容，跳过公钥${NC}"
+            fi
+        fi
+        ;;
+    esac
+    if [ -n "$PUB_INPUT" ]; then
+        PUB_INPUT=$(printf '%s\n' "$PUB_INPUT" | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+    fi
+}
+
+# 菜单1-21 一键添加 SSH 公钥：追加，不动现有的
+add_ssh_pubkey() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
+        sleep 2
+        return 1
+    fi
+
+    local f=/root/.ssh/authorized_keys line fp_i fp_new tmpk bak exist=0
+    echo -e "${CYAN}================ 添加 SSH 公钥（追加）================${NC}"
+    echo "  现有的公钥都会保留，新的一把追加到最后"
+    read_pubkey
+
+    if [ -z "$PUB_INPUT" ]; then
+        echo -e "${YELLOW}没读到公钥，什么都没改${NC}"
+        read -p "按回车返回"
+        return 0
+    fi
+    if ! printf '%s\n' "$PUB_INPUT" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256) '; then
+        echo -e "${RED}公钥格式不对（应以 ssh-rsa / ssh-ed25519 / ecdsa-sha2-nistp256 开头），什么都没改${NC}"
+        read -p "按回车返回"
+        return 0
+    fi
+
+    mkdir -p /root/.ssh && chmod 700 /root/.ssh
+    tmpk=$(mktemp)
+    printf '%s\n' "$PUB_INPUT" > "$tmpk"
+    echo -e "${CYAN}--- 公钥指纹 ---${NC}"
+    ssh-keygen -lf "$tmpk" 2>/dev/null | sed 's/^/  /'
+    fp_new=$(ssh-keygen -lf "$tmpk" 2>/dev/null | awk '{print $2}')
+
+    if [ -s "$f" ] && [ -n "$fp_new" ]; then
+        while IFS= read -r line; do
+            case "$line" in ''|'#'*) continue ;; esac
+            printf '%s\n' "$line" > "$tmpk"
+            fp_i=$(ssh-keygen -lf "$tmpk" 2>/dev/null | awk '{print $2}')
+            [ -n "$fp_i" ] && [ "$fp_i" = "$fp_new" ] && exist=1
+        done < "$f"
+    fi
+    rm -f "$tmpk"
+
+    if [ "$exist" = 1 ]; then
+        echo -e "${YELLOW}这把公钥已经在了，不重复添加${NC}"
+    else
+        if [ -s "$f" ]; then
+            bak="$f.bak.$(date +%Y%m%d-%H%M%S)"
+            cp -a "$f" "$bak"
+            [ -n "$(tail -c1 "$f")" ] && printf '\n' >> "$f"
+        fi
+        printf '%s\n' "$PUB_INPUT" >> "$f"
+        chmod 600 "$f"
+        chown root:root "$f" 2>/dev/null || true
+        command -v restorecon >/dev/null 2>&1 && restorecon "$f" 2>/dev/null
+        echo -e "${GREEN}已追加 1 把公钥${NC} [旧文件备份：${bak:-新建文件}]"
+    fi
+
+    echo "  authorized_keys 现在共 $(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null) 把公钥"
+    echo "  改动即时生效，新钥匙马上就能登录"
+    read -p "按回车返回"
 }
 
 # 菜单1-21 一键删除 SSH 公钥 / 私钥：按编号挑，删前自动备份
@@ -1401,101 +1565,8 @@ replace_ssh_key() {
     echo "  说明：公钥管「谁能登进这台机器」，私钥管「这台机器拿什么身份连别人」。"
     echo "        两件事互相独立，只做其中一件也是正常用法，不算没做完。"
     echo -e "${YELLOW}[1/2] 公钥 -> /root/.ssh/authorized_keys${NC}"
-    echo "---------------- SSH 公钥设置 ----------------"
-    echo "支持以下格式："
-    echo "  1. 直接粘贴公钥字符串"
-    echo "     ssh-rsa AAAAB3NzaC1yc2EAAA..."
-    echo "     ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..."
-    echo "     ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAA..."
-    echo "     可以一次粘多行（一行一把），粘完按一次空行结束"
-    echo "  2. 公钥文件直链"
-    echo "     http://example.com/id_rsa.pub"
-    echo "     https://example.com/id_rsa.pub"
-    echo "  3. 从代码托管平台获取"
-    echo "     github:your_username"
-    echo "     gitlab:your_username"
-    echo "  4. 直接输入 GitHub 用户名（自动识别）"
-    echo "     例如: sfr97 → 自动转换为 github:sfr97"
-    echo "  5. 本地公钥文件路径"
-    echo "     /root/.ssh/id_ed25519.pub"
-    echo "------------------------------------------------"
-    echo -e "${RED}输入 q 或 0 跳过（不换公钥，authorized_keys 保持原样）${NC}"
-    echo "------------------------------------------------"
-    default="${SSH_PUBKEY_URL:-}"
-    read -p "请输入SSH公钥${default:+ [$default]}：" url
-    [ -z "$url" ] && url="$default"
-    case "$url" in
-    ""|q|Q|0)
-        echo -e "${YELLOW}  已跳过公钥${NC}"
-        ;;
-    *)
-        # 1. 直接粘的公钥字符串（可多行，空行或 END 结束）
-        if printf '%s' "$url" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256) '; then
-            pub="$url"
-            while IFS= read -r line; do
-                case "$line" in
-                    ""|[Ee][Nn][Dd]|$'\e[F'|$'\eOF'|$'\e[4~') break ;;
-                esac
-                pub="${pub}"$'\n'"$line"
-            done
-        # 5. 本地文件路径
-        elif [ -f "$url" ]; then
-            echo "  读取本地文件：$url"
-            pub=$(cat "$url" 2>/dev/null)
-            [ -n "$pub" ] || echo -e "${RED}  文件是空的，跳过公钥${NC}"
-        else
-            # 2/3/4 统一成下载地址
-            low=$(printf '%s' "$url" | tr 'A-Z' 'a-z')
-            case "$low" in
-            gh:*|github:*|gl:*|gitlab:*)
-                site="${low%%:*}"
-                case "$site" in
-                    gh|github) site=github ;;
-                    gl|gitlab) site=gitlab ;;
-                esac
-                guser="${url#*:}"
-                if [ -z "$guser" ]; then
-                    echo -e "${RED}  缺少用户名：要写成 github:用户名${NC}"
-                    url=""
-                else
-                    url="https://${site}.com/${guser}.keys"
-                fi
-                ;;
-            http://*|https://*|file://*)
-                ;;
-            *)
-                if printf '%s' "$url" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
-                    echo -e "${GREEN}  自动识别为 GitHub 用户名，转换为：github:$url${NC}"
-                    url="https://github.com/${url}.keys"
-                else
-                    echo -e "${RED}  认不出这个输入。只接受：公钥字符串 / http(s) 链接 / github:用户名 / gitlab:用户名 / 纯用户名 / 本地文件路径${NC}"
-                    url=""
-                fi
-                ;;
-            esac
-            if [ -n "$url" ]; then
-                case "$url" in
-                    *cnb.cool*/blob/*)
-                        url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
-                        ;;
-                    https://github.com/*/blob/*)
-                        url=$(printf '%s' "$url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
-                        ;;
-                    https://gitee.com/*/blob/*)
-                        url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
-                        ;;
-                esac
-                echo "  下载地址：$url"
-                pub=$(curl -fsSL --connect-timeout 8 --max-time 30 "$url" 2>/dev/null \
-                    | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-                [ -n "$pub" ] || echo -e "${RED}  这个地址没取到公钥内容，跳过公钥${NC}"
-            fi
-        fi
-        ;;
-    esac
-    if [ -n "$pub" ]; then
-        pub=$(printf '%s\n' "$pub" | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-    fi
+    read_pubkey
+    pub="$PUB_INPUT"
     if [ -n "$pub" ] && ! printf '%s\n' "$pub" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256)'; then
         echo -e "${RED}  公钥格式不对（应以 ssh-rsa / ssh-ed25519 / ecdsa-sha2-nistp256 开头），跳过公钥${NC}"
         pub=""
