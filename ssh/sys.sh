@@ -1169,8 +1169,75 @@ connect_other_server() {
         return 1
     fi
 
-    local host port user auth key pubkey mode pw alias cfg ans rawl tmpf
+    local host port user auth key pubkey mode pw alias cfg ans rawl tmpf recf rname pick n e a h p u k dn
     echo -e "${CYAN}================ 连接另一台服务器 ================${NC}"
+    recf=/root/.ssh/.sys-hosts
+    mkdir -p /root/.ssh && chmod 700 /root/.ssh
+    local -a rr=()
+    if [ -s "$recf" ]; then
+        while IFS='|' read -r a h p u k; do
+            [ -n "$h" ] && rr+=("$a|$h|$p|$u|$k")
+        done < "$recf"
+    fi
+    if [ ${#rr[@]} -gt 0 ]; then
+        echo "  连接过的服务器（输编号直接连）："
+        n=0
+        for e in "${rr[@]}"; do
+            n=$((n+1))
+            IFS='|' read -r a h p u k <<< "$e"
+            if [ "$k" != "-" ] && [ -n "$k" ]; then
+                printf '    %d) %-12s %s@%s:%s  (私钥 %s)\n' "$n" "$a" "$u" "$h" "$p" "$(basename "$k")"
+            else
+                printf '    %d) %-12s %s@%s:%s\n' "$n" "$a" "$u" "$h" "$p"
+            fi
+        done
+        echo "    0) 连接新服务器"
+        echo "    d 删除一条记录"
+        read -p "  请选择 [0]: " pick
+        [ -n "$pick" ] || pick=0
+        case "$pick" in
+            d|D)
+                read -p "  要删除的编号: " dn
+                case "$dn" in
+                    ''|*[!0-9]*) echo "  编号无效" ;;
+                    *)
+                        if [ "$dn" -ge 1 ] && [ "$dn" -le "${#rr[@]}" ]; then
+                            e="${rr[$((dn-1))]}"
+                            IFS='|' read -r a h p u k <<< "$e"
+                            grep -vF "$e" "$recf" > "${recf}.tmp" 2>/dev/null
+                            mv "${recf}.tmp" "$recf" 2>/dev/null
+                            chmod 600 "$recf" 2>/dev/null
+                            echo "  已删除：$a（$u@$h:$p）"
+                            ssh_key_log "CONNECT-DEL 记录 $a $u@$h:$p"
+                        else
+                            echo "  编号无效"
+                        fi
+                        ;;
+                esac
+                read -p "按回车返回"
+                return 0
+                ;;
+            0) : ;;
+            *)
+                if [ "$pick" -ge 1 ] 2>/dev/null && [ "$pick" -le "${#rr[@]}" ]; then
+                    e="${rr[$((pick-1))]}"
+                    IFS='|' read -r a h p u k <<< "$e"
+                    echo -e "${CYAN}  连接 $a：$u@$h:$p，输入 exit 或 Ctrl-D 回来${NC}"
+                    if [ "$k" != "-" ] && [ -n "$k" ] && [ -f "$k" ]; then
+                        ssh -i "$k" -p "$p" "$u@$h"
+                    else
+                        ssh -p "$p" "$u@$h"
+                    fi
+                    echo -e "${YELLOW}  已从 $h 退回到本机${NC}"
+                    read -p "按回车返回菜单"
+                    return 0
+                fi
+                echo "  没有这个编号"
+                read -p "按回车返回"
+                return 0
+                ;;
+        esac
+    fi
     read -p "目标 IP/主机: " host
     if [ -z "$host" ]; then
         echo "  没输入主机，退出"
@@ -1357,7 +1424,7 @@ connect_other_server() {
             ;;
     esac
 
-    read -p "给这台起个别名，以后直接 ssh 别名（回车=不起）: " alias
+    read -p "备注名（回车=用 $host；填了同时写进 ssh 别名，以后 ssh 名字即可）: " alias
     if [ -n "$alias" ]; then
         cfg=/root/.ssh/config
         touch "$cfg" 2>/dev/null
@@ -1380,6 +1447,15 @@ connect_other_server() {
             echo "  已写入 $cfg，以后直接 ssh $alias"
         fi
     fi
+
+    rname="${alias:-$host}"
+    touch "$recf" 2>/dev/null
+    chmod 600 "$recf" 2>/dev/null
+    awk -F'|' -v h="$host" -v p="$port" -v u="$user" '!($2==h && $3==p && $4==u)' "$recf" > "${recf}.tmp" 2>/dev/null
+    printf '%s|%s|%s|%s|%s\n' "$rname" "$host" "$port" "$user" "${key:--}" >> "${recf}.tmp"
+    mv "${recf}.tmp" "$recf" 2>/dev/null
+    chmod 600 "$recf" 2>/dev/null
+    echo "  已记下：$rname（$user@$host:$port），下次第24项里输编号就直连"
 
     echo
     echo -e "${CYAN}  进入 $user@$host 端口 $port：里面执行的命令都在那台机器上，输入 exit 或按 Ctrl-D 回来${NC}"
