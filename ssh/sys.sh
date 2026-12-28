@@ -2,10 +2,14 @@
 # -*- sys 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
 
 # ===== 可改配置 =====
-# 第 20 项「1 仓库默认」的公钥来源：填一个直链（GitHub / Gitee / CNB / 任意 http 地址）就优先用它，
+# 第 20 项「1 仓库默认」的公钥来源，四种写法任选一种：
+#   1) 只填 GitHub 用户名        SSH_PUBKEY_URL="sfr97"
+#      → https://raw.githubusercontent.com/sfr97/Linux/main/ssh/authorized_keys
+#   2) 填 GitHub 用户名/仓库     SSH_PUBKEY_URL="sfr97/Linux"
+#      → https://raw.githubusercontent.com/sfr97/Linux/main/ssh/authorized_keys
+#   3) 填 raw 直链               SSH_PUBKEY_URL="https://raw.githubusercontent.com/用户名/仓库/main/ssh/authorized_keys"
+#   4) 填 blob 网页链接（GitHub / Gitee / CNB 均可，自动转 raw）
 # 留空则依次回落到 cnb → github → gitee 三个仓库的 ssh/authorized_keys。
-# 可以填 raw 直链，也可以直接填 GitHub/Gitee/CNB 的 blob 网页链接（脚本会自动转 raw）
-# 例：SSH_PUBKEY_URL="https://raw.githubusercontent.com/用户名/仓库/main/ssh/authorized_keys"
 SSH_PUBKEY_URL=""
 
 system_menu() {
@@ -1311,6 +1315,13 @@ replace_ssh_key() {
     *)
         if [ -n "${SSH_PUBKEY_URL:-}" ]; then
             url="$SSH_PUBKEY_URL"
+            if ! printf '%s' "$url" | grep -qE '^[a-zA-Z][a-zA-Z0-9+.-]*://'; then
+                # 只写了用户名或 用户名/仓库，自动拼 GitHub raw 地址（仓库默认 Linux、分支 main）
+                case "$url" in
+                    */*) url="https://raw.githubusercontent.com/${url%%/*}/${url#*/}/main/ssh/authorized_keys" ;;
+                    *)   url="https://raw.githubusercontent.com/${url}/Linux/main/ssh/authorized_keys" ;;
+                esac
+            fi
             case "$url" in
                 *cnb.cool*/blob/*)
                     url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
