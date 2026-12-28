@@ -1158,12 +1158,45 @@ replace_ssh_key() {
         "https://raw.githubusercontent.com/sfr97/Linux/main/ssh"
         "https://gitee.com/fr97/linux/raw/main/ssh"
     )
-    local base pub="" tmpkey n bak cur_pub cur_root add port
-    for base in "${bases[@]}"; do
-        pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
+    local base pub="" tmpkey n bak cur_pub cur_root add port src_sel custom_url=""
+    echo "公钥来源："
+    echo "  1. 仓库默认 ssh/authorized_keys"
+    echo "  2. 自定义链接（粘文件页面或 raw 地址都行，会自动转换）"
+    read -p "请选择 [1]: " src_sel
+    if [ "$src_sel" = "2" ]; then
+        read -p "请输入公钥链接: " custom_url
+        case "$custom_url" in
+            http://*|https://*) ;;
+            *) echo -e "${RED}链接必须以 http:// 或 https:// 开头${NC}"; read -p "按回车返回"; return 1 ;;
+        esac
+        # 网页里看到的 blob 页面返回的是 HTML，这里自动换成取纯文本的 raw 地址
+        case "$custom_url" in
+            *cnb.cool*/blob/*)
+                custom_url=$(printf '%s' "$custom_url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
+                ;;
+            https://github.com/*/blob/*)
+                custom_url=$(printf '%s' "$custom_url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
+                ;;
+            https://gitee.com/*/blob/*)
+                custom_url=$(printf '%s' "$custom_url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
+                ;;
+        esac
+        echo "实际下载地址：$custom_url"
+        pub=$(curl -fsSL --connect-timeout 8 --max-time 30 "$custom_url" 2>/dev/null \
             | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-        [ -n "$pub" ] && break
-    done
+        if [ -z "$pub" ]; then
+            echo -e "${RED}这个链接没取到公钥内容${NC}"
+            echo "要的是纯文本 raw 地址：cnb 是 /-/git/raw/…，github 是 raw.githubusercontent.com/…，不能是网页 HTML"
+            read -p "按回车返回"
+            return 1
+        fi
+    else
+        for base in "${bases[@]}"; do
+            pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
+                | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+            [ -n "$pub" ] && break
+        done
+    fi
     if [ -z "$pub" ]; then
         echo -e "${RED}没取到公钥：仓库 ssh/authorized_keys 里没有有效行，或三个源都不可达${NC}"
         echo "把公钥贴进 https://cnb.cool/sfr97/Linux/-/blob/main/ssh/authorized_keys 后重试"
