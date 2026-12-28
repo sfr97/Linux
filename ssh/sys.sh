@@ -1169,7 +1169,7 @@ connect_other_server() {
         return 1
     fi
 
-    local host port user auth key pubkey mode pw alias cfg ans
+    local host port user auth key pubkey mode pw alias cfg ans rawl tmpf
     echo -e "${CYAN}================ 连接另一台服务器 ================${NC}"
     read -p "目标 IP/主机: " host
     if [ -z "$host" ]; then
@@ -1206,12 +1206,70 @@ connect_other_server() {
 
     case "$auth" in
         2)
-            read -p "  私钥文件路径（如 /root/.ssh/id_rsa）: " key
+            local -a keys=()
+            local kf
+            for kf in /root/.ssh/*; do
+                [ -f "$kf" ] || continue
+                case "$kf" in
+                    *.pub|*/known_hosts*|*/config|*/authorized_keys*|*/environment) continue ;;
+                esac
+                head -1 "$kf" 2>/dev/null | grep -q "PRIVATE KEY" && keys+=("$kf")
+            done
+            if [ ${#keys[@]} -eq 0 ]; then
+                echo -e "${RED}  /root/.ssh 下没有找到私钥文件${NC}"
+                echo "  如果对方加的是本机公钥，重新进第24项选 3 直接试"
+                read -p "按回车返回"
+                return 0
+            fi
+            echo "  本机私钥："
+            local idx=0
+            for kf in "${keys[@]}"; do
+                idx=$((idx+1))
+                echo "    $idx) $kf   $(ssh-keygen -lf "$kf" 2>/dev/null | awk '{print $1" "$2}')"
+            done
+            echo "    0) 手动填其他路径或链接"
+            read -p "  选择私钥 [1]: " ans
+            [ -n "$ans" ] || ans=1
+            case "$ans" in
+                0) read -p "  私钥路径或链接: " key ;;
+                *[!0-9]*) key="$ans" ;;
+                *)
+                    if [ "$ans" -ge 1 ] && [ "$ans" -le "${#keys[@]}" ]; then
+                        key="${keys[$((ans-1))]}"
+                    else
+                        key=""
+                    fi
+                    ;;
+            esac
             key="${key%\"}"
             key="${key#\"}"
             case "$key" in
                 "~/"*) key="/root/${key#\~/}" ;;
                 "~")   key="/root" ;;
+            esac
+            case "$key" in
+                http://*|https://*)
+                    rawl="$key"
+                    case "$rawl" in
+                        *cnb.cool*/blob/*) rawl=$(printf '%s' "$rawl" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#') ;;
+                        https://github.com/*/blob/*) rawl=$(printf '%s' "$rawl" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#') ;;
+                        https://gitee.com/*/blob/*) rawl=$(printf '%s' "$rawl" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#') ;;
+                    esac
+                    echo "  实际下载地址：$rawl"
+                    tmpf=$(mktemp)
+                    SSH_SAVED_PRIVKEY=""
+                    if curl -fsSL --connect-timeout 8 --max-time 30 "$rawl" -o "$tmpf" 2>/dev/null \
+                       && [ -s "$tmpf" ] && grep -q -- '-----BEGIN .*PRIVATE KEY-----' "$tmpf"; then
+                        sed -i 's/\r$//' "$tmpf" 2>/dev/null
+                        apply_ssh_privkey "$tmpf" >/dev/null 2>&1
+                        key="$SSH_SAVED_PRIVKEY"
+                        [ -n "$key" ] && echo "  私钥已保存：$key"
+                    else
+                        echo -e "${RED}  下载失败，或内容不是私钥（没有 BEGIN PRIVATE KEY 行）${NC}"
+                        key=""
+                    fi
+                    rm -f "$tmpf"
+                    ;;
             esac
             if [ -z "$key" ] || [ ! -f "$key" ]; then
                 echo -e "${RED}  没找到这个私钥文件${NC}"
@@ -1562,6 +1620,7 @@ apply_ssh_privkey() {
             done
         fi
     fi
+    SSH_SAVED_PRIVKEY="$target"
     if [ -z "$existed" ]; then
         cat "$src" > "$target"
         chmod 600 "$target"
