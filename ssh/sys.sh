@@ -2,14 +2,12 @@
 # -*- sys 模块：由 Linux.sh 拆分而来，被主脚本 source，勿单独执行 -*-
 
 # ===== 可改配置 =====
-# 第 20 项「1 仓库默认」的公钥来源，四种写法任选一种：
-#   1) 只填 GitHub 用户名        SSH_PUBKEY_URL="sfr97"
+# 第 20 项「输入公钥链接」的默认值：填了之后那一问直接回车就用它，留空则每次手输。
+#   1) GitHub 用户名     SSH_PUBKEY_URL="sfr97"
 #      → https://raw.githubusercontent.com/sfr97/Linux/main/ssh/authorized_keys
-#   2) 填 GitHub 用户名/仓库     SSH_PUBKEY_URL="sfr97/Linux"
-#      → https://raw.githubusercontent.com/sfr97/Linux/main/ssh/authorized_keys
-#   3) 填 raw 直链               SSH_PUBKEY_URL="https://raw.githubusercontent.com/用户名/仓库/main/ssh/authorized_keys"
-#   4) 填 blob 网页链接（GitHub / Gitee / CNB 均可，自动转 raw）
-# 留空则依次回落到 cnb → github → gitee 三个仓库的 ssh/authorized_keys。
+#   2) 用户名/仓库       SSH_PUBKEY_URL="sfr97/Linux"
+#   3) raw 直链          SSH_PUBKEY_URL="https://raw.githubusercontent.com/用户名/仓库/main/ssh/authorized_keys"
+#   4) blob 网页链接     GitHub / Gitee / CNB 均可，自动转 raw
 SSH_PUBKEY_URL=""
 
 system_menu() {
@@ -1260,18 +1258,12 @@ replace_ssh_key() {
         return 1
     fi
 
-    local bases=(
-        "https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
-        "https://raw.githubusercontent.com/sfr97/Linux/main/ssh"
-        "https://gitee.com/fr97/linux/raw/main/ssh"
-    )
-    local base pub="" sel url line pvt="" tmpf ok_pub=0 ok_pvt=0 ps ms
+    local pub="" sel url line pvt="" tmpf ok_pub=0 ok_pvt=0 ps ms default
 
     echo -e "${CYAN}================ 替换 SSH 密钥 ================${NC}"
     echo -e "${YELLOW}[1/2] 公钥 -> /root/.ssh/authorized_keys${NC}"
-    echo "  1. 仓库默认 ssh/authorized_keys"
-    echo "  2. 输入公钥链接（自动转 raw）"
-    echo "  3. 直接粘贴公钥"
+    echo "  1. 输入公钥链接（GitHub 只填用户名也行，自动转 raw）"
+    echo "  2. 直接粘贴公钥"
     echo "  q. 取消（跳过公钥）"
     read -p "请选择 [1]: " sel
     case "$sel" in
@@ -1279,30 +1271,6 @@ replace_ssh_key() {
         echo "  已跳过公钥"
         ;;
     2)
-        read -p "请输入公钥链接: " url
-        if [ -z "$url" ]; then
-            echo "  没输入链接，跳过公钥"
-        elif ! printf '%s' "$url" | grep -qE '^https?://'; then
-            echo -e "${RED}  链接必须以 http:// 或 https:// 开头，跳过公钥${NC}"
-        else
-            case "$url" in
-                *cnb.cool*/blob/*)
-                    url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
-                    ;;
-                https://github.com/*/blob/*)
-                    url=$(printf '%s' "$url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
-                    ;;
-                https://gitee.com/*/blob/*)
-                    url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
-                    ;;
-            esac
-            echo "  实际下载地址：$url"
-            pub=$(curl -fsSL --connect-timeout 8 --max-time 30 "$url" 2>/dev/null \
-                | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-            [ -n "$pub" ] || echo -e "${RED}  这个链接没取到公钥内容，跳过公钥${NC}"
-        fi
-        ;;
-    3)
         echo "  粘贴公钥（一行一把，最后单独一行输入 END 结束）："
         while IFS= read -r line; do
             [ "$line" = "END" ] && break
@@ -1313,10 +1281,14 @@ replace_ssh_key() {
         [ -n "$pub" ] || echo -e "${RED}  没读到内容，跳过公钥${NC}"
         ;;
     *)
-        if [ -n "${SSH_PUBKEY_URL:-}" ]; then
-            url="$SSH_PUBKEY_URL"
+        default="${SSH_PUBKEY_URL:-}"
+        read -p "请输入公钥链接或 GitHub 用户名${default:+ [$default]}: " url
+        [ -z "$url" ] && url="$default"
+        if [ -z "$url" ]; then
+            echo "  没输入内容，跳过公钥"
+        else
+            # 只写了用户名或 用户名/仓库，就按 GitHub 拼 raw 地址（仓库 Linux、分支 main）
             if ! printf '%s' "$url" | grep -qE '^[a-zA-Z][a-zA-Z0-9+.-]*://'; then
-                # 只写了用户名或 用户名/仓库，自动拼 GitHub raw 地址（仓库默认 Linux、分支 main）
                 case "$url" in
                     */*) url="https://raw.githubusercontent.com/${url%%/*}/${url#*/}/main/ssh/authorized_keys" ;;
                     *)   url="https://raw.githubusercontent.com/${url}/Linux/main/ssh/authorized_keys" ;;
@@ -1333,23 +1305,11 @@ replace_ssh_key() {
                     url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
                     ;;
             esac
-            echo "  公钥来源：$url"
-            pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "$url" 2>/dev/null \
+            echo "  实际下载地址：$url"
+            pub=$(curl -fsSL --connect-timeout 8 --max-time 30 "$url" 2>/dev/null \
                 | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-            [ -n "$pub" ] || echo -e "${YELLOW}  这个链接没取到内容，回落到三个仓库源${NC}"
+            [ -n "$pub" ] || echo -e "${RED}  这个链接没取到公钥内容，跳过公钥${NC}"
         fi
-        if [ -z "$pub" ]; then
-            for base in "${bases[@]}"; do
-                pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
-                    | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-                [ -n "$pub" ] && break
-            done
-        fi
-        [ -n "$pub" ] || {
-            echo -e "${RED}  没取到公钥：仓库 ssh/authorized_keys 没有有效行，或三个源都不可达${NC}"
-            echo "  把公钥贴进 https://cnb.cool/sfr97/Linux/-/blob/main/ssh/authorized_keys 后重试"
-            echo "  或在脚本顶部给 SSH_PUBKEY_URL 填一个公钥直链"
-        }
         ;;
     esac
     if [ -n "$pub" ] && ! printf '%s\n' "$pub" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256)'; then
