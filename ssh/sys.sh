@@ -1261,6 +1261,8 @@ replace_ssh_key() {
     local pub="" sel url line pvt="" tmpf ok_pub=0 ok_pvt=0 ps ms default
 
     echo -e "${CYAN}================ 替换 SSH 密钥 ================${NC}"
+    echo "  说明：公钥管「谁能登进这台机器」，私钥管「这台机器拿什么身份连别人」。"
+    echo "        两件事互相独立，只做其中一件也是正常用法，不算没做完。"
     echo -e "${YELLOW}[1/2] 公钥 -> /root/.ssh/authorized_keys${NC}"
     echo "---------------- SSH 公钥设置 ----------------"
     echo "支持以下格式："
@@ -1280,7 +1282,7 @@ replace_ssh_key() {
     echo "  5. 本地公钥文件路径"
     echo "     /root/.ssh/id_ed25519.pub"
     echo "------------------------------------------------"
-    echo -e "${RED}输入 q 或 0 跳过公钥${NC}"
+    echo -e "${RED}输入 q 或 0 跳过（不换公钥，authorized_keys 保持原样）${NC}"
     echo "------------------------------------------------"
     default="${SSH_PUBKEY_URL:-}"
     read -p "请输入SSH公钥${default:+ [$default]}：" url
@@ -1294,8 +1296,9 @@ replace_ssh_key() {
         if printf '%s' "$url" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256) '; then
             pub="$url"
             while IFS= read -r line; do
-                [ -z "$line" ] && break
-                [ "$line" = "END" ] && break
+                case "$line" in
+                    ""|[Ee][Nn][Dd]|$'\e[F'|$'\eOF'|$'\e[4~') break ;;
+                esac
                 pub="${pub}"$'\n'"$line"
             done
         # 5. 本地文件路径
@@ -1365,7 +1368,7 @@ replace_ssh_key() {
     echo -e "${YELLOW}[2/2] 私钥 -> /root/.ssh/id_*（用于这台机器去连别的机器）${NC}"
     echo "  1. 输入私钥链接（自动转 raw）"
     echo "  2. 直接粘贴私钥"
-    echo "  q. 取消（跳过私钥）"
+    echo "  q. 不配私钥（只换公钥也能登录；这台机器不往外连就不需要）"
     read -p "请选择 [1]: " sel
     tmpf=$(mktemp)
     case "$sel" in
@@ -1374,9 +1377,11 @@ replace_ssh_key() {
         rm -f "$tmpf"; tmpf=""
         ;;
     2)
-        echo "  粘贴私钥内容（含 BEGIN 与 END 行），最后单独一行输入 END 结束："
+        echo "  粘贴私钥内容（含 BEGIN 与 END 行），粘完单独一行输入 END 或直接空行结束："
         while IFS= read -r line; do
-            [ "$line" = "END" ] && break
+            case "$line" in
+                ""|[Ee][Nn][Dd]|$'\e[F'|$'\eOF'|$'\e[4~') break ;;
+            esac
             printf '%s\n' "$line" >> "$tmpf"
         done
         ;;
@@ -1439,11 +1444,15 @@ replace_ssh_key() {
     echo -e "  公钥：$ps"
     echo -e "  私钥：$ms"
     if [ "$ok_pub" = 1 ] && [ "$ok_pvt" = 1 ]; then
-        echo -e "${GREEN}公钥与私钥都已替换成功${NC}"
-    elif [ "$ok_pub" = 0 ] && [ "$ok_pvt" = 0 ]; then
-        echo -e "${YELLOW}这次什么都没改${NC}"
+        echo -e "${GREEN}公钥与私钥都已就位${NC}"
+    elif [ "$ok_pub" = 1 ]; then
+        echo -e "${GREEN}公钥已就位：现在可以用你手里的私钥直接登录这台机器${NC}"
+        echo -e "${YELLOW}  私钥这次没配不影响登录；以后要从这台机器免密连别处，再跑一次补上${NC}"
+    elif [ "$ok_pvt" = 1 ]; then
+        echo -e "${GREEN}私钥已就位：这台机器可以免密连别处了${NC}"
+        echo -e "${YELLOW}  公钥这次没换不影响；要让自己的私钥登进这台机器，再跑一次补上${NC}"
     else
-        echo -e "${YELLOW}只完成了其中一项，另一项按上面提示补一次即可${NC}"
+        echo -e "${YELLOW}这次什么都没改${NC}"
     fi
     read -p "按回车返回"
 }
