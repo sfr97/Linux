@@ -1161,7 +1161,7 @@ system_run() {
     done
 }
 
-# 菜单1-24 连接另一台服务器：输一次密码把本机公钥装过去，之后直连，exit 回来
+# 菜单1-24 连接另一台服务器：密码装公钥 / 已有私钥 / 默认密钥，进去后 exit 回本机
 connect_other_server() {
     if [ "$(id -u)" -ne 0 ]; then
         echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
@@ -1169,9 +1169,8 @@ connect_other_server() {
         return 1
     fi
 
-    local host port user pw alias pubkey cfg ans
+    local host port user auth key pubkey mode pw alias cfg ans
     echo -e "${CYAN}================ 连接另一台服务器 ================${NC}"
-    echo "  第一次输一次对方密码，把本机公钥装过去；之后每次直连"
     read -p "目标 IP/主机: " host
     if [ -z "$host" ]; then
         echo "  没输入主机，退出"
@@ -1195,55 +1194,110 @@ connect_other_server() {
         ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519 >/dev/null 2>&1
         pubkey=/root/.ssh/id_ed25519
     fi
-    echo "  本机密钥：$pubkey"
 
-    if ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -p "$port" "$user@$host" true 2>/dev/null; then
-        echo -e "${GREEN}  已经是免密状态，不用再输密码${NC}"
-    else
-        read -s -p "  目标机密码（不回显）: " pw
-        echo
-        if [ -z "$pw" ]; then
-            echo "  没输密码，退出"
-            read -p "按回车返回"
-            return 0
-        fi
-        if ! command -v sshpass >/dev/null 2>&1; then
-            echo -e "${YELLOW}  缺 sshpass（用来把密码传给 ssh-copy-id）${NC}"
-            read -p "  现在装一个？(Y/n): " ans
-            case "$ans" in
-                n|N) echo "  已取消。也可手动执行：ssh-copy-id -p $port $user@$host"; read -p "按回车返回"; return 0 ;;
+    echo "  对方允许怎么登录："
+    echo "    1. 用密码（把本机公钥装过去，之后免密）"
+    echo "    2. 用一把已有私钥（对方已经认可这把）"
+    echo "    3. 对方已认本机密钥，直接试"
+    read -p "  选择 [1]: " auth
+    [ -n "$auth" ] || auth=1
+
+    local -a sshopt=( -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 )
+
+    case "$auth" in
+        2)
+            read -p "  私钥文件路径（如 /root/.ssh/id_rsa）: " key
+            key="${key%\"}"
+            key="${key#\"}"
+            case "$key" in
+                "~/"*) key="/root/${key#\~/}" ;;
+                "~")   key="/root" ;;
             esac
-            if command -v apt-get >/dev/null 2>&1; then
-                apt-get update -qq >/dev/null 2>&1
-                apt-get install -y sshpass >/dev/null 2>&1
-            elif command -v dnf >/dev/null 2>&1; then
-                dnf install -y sshpass >/dev/null 2>&1
-            elif command -v yum >/dev/null 2>&1; then
-                yum install -y sshpass >/dev/null 2>&1
-            fi
-            if ! command -v sshpass >/dev/null 2>&1; then
-                echo -e "${RED}  没装上。可手动执行：ssh-copy-id -p $port $user@$host（它会让你输密码）${NC}"
+            if [ -z "$key" ] || [ ! -f "$key" ]; then
+                echo -e "${RED}  没找到这个私钥文件${NC}"
                 read -p "按回车返回"
                 return 0
             fi
-        fi
-        echo "  正在把本机公钥装到 $user@$host ..."
-        if SSHPASS="$pw" sshpass -e ssh-copy-id -o StrictHostKeyChecking=accept-new -p "$port" -i "${pubkey}.pub" "$user@$host" >/dev/null 2>&1; then
-            pw=""
-            if ssh -o BatchMode=yes -o ConnectTimeout=5 -p "$port" "$user@$host" true 2>/dev/null; then
-                echo -e "${GREEN}  免密配置成功${NC}"
-                ssh_key_log "CONNECT 装公钥成功 $user@$host:$port"
+            chmod 600 "$key" 2>/dev/null
+            echo "  这把私钥的指纹：$(ssh-keygen -lf "$key" 2>/dev/null | awk '{print $2"  "$NF}')"
+            if ssh -i "$key" "${sshopt[@]}" -o BatchMode=yes -p "$port" "$user@$host" true 2>/dev/null; then
+                echo -e "${GREEN}  这把私钥对方认，可以进${NC}"
+                mode=key
+                if [ "$key" != "$pubkey" ]; then
+                    read -p "  顺手把本机自己的公钥也装进去？以后不用 -i (y/N): " ans
+                    case "$ans" in
+                        y|Y)
+                            if [ ! -f "${pubkey}.pub" ]; then
+                                ssh-keygen -y -f "$pubkey" > "${pubkey}.pub" 2>/dev/null
+                            fi
+                            if cat "${pubkey}.pub" | ssh -i "$key" "${sshopt[@]}" -p "$port" "$user@$host" 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' 2>/dev/null; then
+                                echo -e "${GREEN}  已装好，以后直接 ssh 就能进${NC}"
+                                ssh_key_log "CONNECT 用已有私钥登录并追加本机公钥 $user@$host:$port"
+                            else
+                                echo -e "${YELLOW}  装失败，继续用 -i $key${NC}"
+                            fi
+                            ;;
+                    esac
+                fi
             else
-                echo -e "${YELLOW}  公钥装上去了但免密测试没过，看对方 sshd 是否允许 PubkeyAuthentication${NC}"
+                echo -e "${RED}  这把私钥对方不认（它 authorized_keys 里没有对应的公钥）${NC}"
+                echo "  对方只开公钥、你手上又没有它认可的私钥时进不去，只能走控制台 VNC / 救援模式 / 让对方手工加"
+                read -p "按回车返回"
+                return 0
             fi
-        else
-            pw=""
-            echo -e "${RED}  装公钥失败：密码不对 / 对方没开密码登录 / 端口或用户名不对${NC}"
-            ssh_key_log "CONNECT 装公钥失败 $user@$host:$port"
-            read -p "按回车返回"
-            return 0
-        fi
-    fi
+            ;;
+        *)
+            if ssh "${sshopt[@]}" -o BatchMode=yes -p "$port" "$user@$host" true 2>/dev/null; then
+                echo -e "${GREEN}  本机密钥对方已经认了，不用输密码${NC}"
+                mode=default
+            else
+                read -s -p "  目标机密码（不回显）: " pw
+                echo
+                if [ -z "$pw" ]; then
+                    echo "  没输密码，退出"
+                    read -p "按回车返回"
+                    return 0
+                fi
+                if ! command -v sshpass >/dev/null 2>&1; then
+                    echo -e "${YELLOW}  缺 sshpass（用来把密码传给 ssh-copy-id）${NC}"
+                    read -p "  现在装一个？(Y/n): " ans
+                    case "$ans" in
+                        n|N) echo "  已取消。也可手动执行：ssh-copy-id -p $port $user@$host"; read -p "按回车返回"; return 0 ;;
+                    esac
+                    if command -v apt-get >/dev/null 2>&1; then
+                        apt-get update -qq >/dev/null 2>&1
+                        apt-get install -y sshpass >/dev/null 2>&1
+                    elif command -v dnf >/dev/null 2>&1; then
+                        dnf install -y sshpass >/dev/null 2>&1
+                    elif command -v yum >/dev/null 2>&1; then
+                        yum install -y sshpass >/dev/null 2>&1
+                    fi
+                    if ! command -v sshpass >/dev/null 2>&1; then
+                        echo -e "${RED}  没装上。可手动执行：ssh-copy-id -p $port $user@$host（它会让你输密码）${NC}"
+                        read -p "按回车返回"
+                        return 0
+                    fi
+                fi
+                echo "  正在把本机公钥装到 $user@$host ..."
+                if SSHPASS="$pw" sshpass -e ssh-copy-id "${sshopt[@]}" -p "$port" -i "${pubkey}.pub" "$user@$host" >/dev/null 2>&1; then
+                    pw=""
+                    if ssh -o BatchMode=yes -o ConnectTimeout=5 -p "$port" "$user@$host" true 2>/dev/null; then
+                        echo -e "${GREEN}  免密配置成功${NC}"
+                        mode=pubkey
+                        ssh_key_log "CONNECT 装公钥成功 $user@$host:$port"
+                    else
+                        echo -e "${YELLOW}  公钥装上去了但免密测试没过，看对方 sshd 是否允许 PubkeyAuthentication${NC}"
+                    fi
+                else
+                    pw=""
+                    echo -e "${RED}  装公钥失败：密码不对 / 对方没开密码登录 / 端口或用户名不对${NC}"
+                    ssh_key_log "CONNECT 装公钥失败 $user@$host:$port"
+                    read -p "按回车返回"
+                    return 0
+                fi
+            fi
+            ;;
+    esac
 
     read -p "给这台起个别名，以后直接 ssh 别名（回车=不起）: " alias
     if [ -n "$alias" ]; then
@@ -1259,7 +1313,11 @@ connect_other_server() {
                 echo "    HostName $host"
                 echo "    Port $port"
                 echo "    User $user"
-                echo "    IdentityFile $pubkey"
+                if [ "$mode" = key ]; then
+                    echo "    IdentityFile $key"
+                else
+                    echo "    IdentityFile $pubkey"
+                fi
             } >> "$cfg"
             echo "  已写入 $cfg，以后直接 ssh $alias"
         fi
@@ -1268,7 +1326,11 @@ connect_other_server() {
     echo
     echo -e "${CYAN}  进入 $user@$host 端口 $port：里面执行的命令都在那台机器上，输入 exit 或按 Ctrl-D 回来${NC}"
     read -p "按回车进入"
-    ssh -p "$port" "$user@$host"
+    if [ "$mode" = key ]; then
+        ssh -i "$key" -p "$port" "$user@$host"
+    else
+        ssh -p "$port" "$user@$host"
+    fi
     echo -e "${YELLOW}  已从 $host 退回到本机${NC}"
     read -p "按回车返回菜单"
 }
