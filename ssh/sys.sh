@@ -1157,15 +1157,23 @@ system_run() {
     done
 }
 
+# ===== SSH 密钥操作日志 =====
+# 每次替换 / 添加 / 删除密钥都记一行，事后能查谁在什么时候动了哪把
+ssh_key_log() {
+    local f=/var/log/ssh-key-manage.log
+    printf '%s user=%s %s\n' "$(date '+%F %T')" "${SUDO_USER:-root}" "$*" >> "$f" 2>/dev/null && chmod 600 "$f" 2>/dev/null
+}
+
 # ===== SSH 密钥内部工具 =====
 # 写入公钥到 /root/.ssh/authorized_keys，并按 sshd 的真实生效值补齐密钥登录配置
 apply_ssh_pubkey() {
-    local pub="$1" tmpkey bak cur_pub cur_root add port
+    local pub="$1" tmpkey bak cur_pub cur_root add port fp
     [ -n "$pub" ] || return 1
     tmpkey=$(mktemp)
     printf '%s\n' "$pub" > "$tmpkey"
     echo -e "${CYAN}--- 公钥指纹 ---${NC}"
     if command -v ssh-keygen >/dev/null 2>&1; then
+        fp=$(ssh-keygen -lf "$tmpkey" 2>/dev/null | awk '{print $2}' | head -1)
         ssh-keygen -lf "$tmpkey" 2>/dev/null | sed 's/^/  /'
     else
         printf '%s\n' "$pub" | cut -c1-60 | sed 's/^/  /'
@@ -1180,6 +1188,7 @@ apply_ssh_pubkey() {
     chown root:root /root/.ssh/authorized_keys 2>/dev/null || true
     rm -f "$tmpkey"
     command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
+    ssh_key_log "REPLACE 公钥 ${fp:-未知指纹} 共$(grep -cvE '^[[:space:]]*(#|$)' /root/.ssh/authorized_keys 2>/dev/null) 把"
 
     cur_pub=$(sshd -T 2>/dev/null | awk '$1=="pubkeyauthentication"{print $2; exit}')
     cur_root=$(sshd -T 2>/dev/null | awk '$1=="permitrootlogin"{print $2; exit}')
@@ -1252,6 +1261,7 @@ apply_ssh_privkey() {
         chown root:root "$target" 2>/dev/null || true
         command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
         echo -e "${GREEN}私钥已保存${NC}：$target"
+        ssh_key_log "SAVE 私钥 $target"
         if [ "$(basename "$target")" != "$keytype" ]; then
             echo -e "${YELLOW}  注意：文件名不是默认的 $keytype，ssh/scp 不会自动用它${NC}"
             echo "        连接时指定：ssh -i $target root@目标IP"
@@ -1413,6 +1423,7 @@ add_ssh_pubkey() {
 
     if [ "$exist" = 1 ]; then
         echo -e "${YELLOW}这把公钥已经在了，不重复添加${NC}"
+        ssh_key_log "ADD 跳过 公钥已存在 ${fp_new:-未知指纹}"
     else
         if [ -s "$f" ]; then
             bak="$f.bak.$(date +%Y%m%d-%H%M%S)"
@@ -1424,6 +1435,7 @@ add_ssh_pubkey() {
         chown root:root "$f" 2>/dev/null || true
         command -v restorecon >/dev/null 2>&1 && restorecon "$f" 2>/dev/null
         echo -e "${GREEN}已追加 1 把公钥${NC} [旧文件备份：${bak:-新建文件}]"
+        ssh_key_log "ADD 公钥 ${fp_new:-未知指纹} 共$(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null) 把"
     fi
 
     echo "  authorized_keys 现在共 $(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null) 把公钥"
@@ -1521,6 +1533,7 @@ delete_ssh_key() {
         chown root:root "$f" 2>/dev/null || true
         command -v restorecon >/dev/null 2>&1 && restorecon "$f" 2>/dev/null
         echo -e "${GREEN}公钥已删除 $deleted 把${NC} [备份：$bak]"
+        ssh_key_log "DEL 公钥 $deleted 把 备份=$bak"
         echo "  authorized_keys 现在剩 $(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null) 把公钥"
         # 全删后可能锁死自己的检查
         if [ "$(grep -cvE '^[[:space:]]*(#|$)' "$f" 2>/dev/null)" = "0" ]; then
@@ -1555,7 +1568,8 @@ delete_ssh_key() {
                 cp -a "$p" "$p.bak.$(date +%Y%m%d-%H%M%S)" && rm -f "$p" && deleted=$((deleted+1))
             done
         fi
-        echo -e "${GREEN}私钥已删除 $deleted 个${NC}（都留了 .bak 备份）"
+        echo -e "${GREEN}已删除 $deleted 个私钥${NC}（都留了 .bak 备份）"
+        ssh_key_log "DEL 私钥 $deleted 个"
     fi
 
     echo
