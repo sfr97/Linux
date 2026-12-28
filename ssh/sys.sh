@@ -23,8 +23,7 @@ system_menu() {
     echo "17. 系统清理"
     echo "18. 查看ipv4在线主机数量"
     echo "19. 查看ipv6(64段)在线主机数量"
-    echo "20. 一键替换SSH公钥（密钥登录）"
-    echo "21. 一键配置SSH私钥（链接/粘贴）"
+    echo "20. 一键替换SSH公/私密钥"
     echo "q. 返回上级菜单"
 }
 
@@ -1139,109 +1138,26 @@ system_run() {
         18) scan_ipv4 ;;
         19) scan_ipv6 ;;
         20) replace_ssh_key ;;
-        21) setup_ssh_private_key ;;
         q) break ;;
         *) echo -e "${RED}无效选项${NC}"; sleep 1 ;;
         esac
     done
 }
 
-# 菜单1-20 一键替换 root 的 SSH 公钥
-# 公钥来源三选一：仓库固定文件 / 自定义链接 / 直接粘贴；链接粘文件页面会自动转 raw
-replace_ssh_key() {
-    if [ "$(id -u)" -ne 0 ]; then
-        echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
-        sleep 2
-        return 1
-    fi
-
-    local bases=(
-        "https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
-        "https://raw.githubusercontent.com/sfr97/Linux/main/ssh"
-        "https://gitee.com/fr97/linux/raw/main/ssh"
-    )
-    local base pub="" tmpkey n bak cur_pub cur_root add port src_sel custom_url line
-    echo "公钥来源："
-    echo "  1. 仓库默认 ssh/authorized_keys"
-    echo "  2. 自定义链接（粘文件页面或 raw 地址都行，会自动转换）"
-    echo "  3. 直接粘贴"
-    read -p "请选择 [1]: " src_sel
-    case "$src_sel" in
-    2)
-        read -p "请输入公钥链接: " custom_url
-        case "$custom_url" in
-            http://*|https://*) ;;
-            *) echo -e "${RED}链接必须以 http:// 或 https:// 开头${NC}"; read -p "按回车返回"; return 1 ;;
-        esac
-        case "$custom_url" in
-            *cnb.cool*/blob/*)
-                custom_url=$(printf '%s' "$custom_url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
-                ;;
-            https://github.com/*/blob/*)
-                custom_url=$(printf '%s' "$custom_url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
-                ;;
-            https://gitee.com/*/blob/*)
-                custom_url=$(printf '%s' "$custom_url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
-                ;;
-        esac
-        echo "实际下载地址：$custom_url"
-        pub=$(curl -fsSL --connect-timeout 8 --max-time 30 "$custom_url" 2>/dev/null \
-            | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-        if [ -z "$pub" ]; then
-            echo -e "${RED}这个链接没取到公钥内容${NC}"
-            echo "要的是纯文本 raw 地址：cnb 是 /-/git/raw/…，github 是 raw.githubusercontent.com/…，不能是网页 HTML"
-            read -p "按回车返回"
-            return 1
-        fi
-        ;;
-    3)
-        echo "粘贴公钥（一行一把，最后单独一行输入 END 结束）："
-        while IFS= read -r line; do
-            [ "$line" = "END" ] && break
-            printf '%s\n' "$line"
-        done > "${TMPDIR:-/tmp}/.ssh_pub_key.$$"
-        pub=$(sed 's/\r$//' "${TMPDIR:-/tmp}/.ssh_pub_key.$$" | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-        rm -f "${TMPDIR:-/tmp}/.ssh_pub_key.$$"
-        if [ -z "$pub" ]; then
-            echo -e "${RED}没有读到有效内容${NC}"; read -p "按回车返回"; return 1
-        fi
-        ;;
-    *)
-        for base in "${bases[@]}"; do
-            pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
-                | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
-            [ -n "$pub" ] && break
-        done
-        ;;
-    esac
-    if [ -z "$pub" ]; then
-        echo -e "${RED}没取到公钥：仓库 ssh/authorized_keys 里没有有效行，或三个源都不可达${NC}"
-        echo "把公钥贴进 https://cnb.cool/sfr97/Linux/-/blob/main/ssh/authorized_keys 后重试"
-        read -p "按回车返回"
-        return 1
-    fi
-    if ! printf '%s\n' "$pub" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256)'; then
-        echo -e "${RED}格式不对：每行应以 ssh-rsa / ssh-ed25519 / ecdsa-sha2-nistp256 开头${NC}"
-        read -p "按回车返回"
-        return 1
-    fi
-
+# ===== SSH 密钥内部工具 =====
+# 写入公钥到 /root/.ssh/authorized_keys，并按 sshd 的真实生效值补齐密钥登录配置
+apply_ssh_pubkey() {
+    local pub="$1" tmpkey bak cur_pub cur_root add port
+    [ -n "$pub" ] || return 1
     tmpkey=$(mktemp)
     printf '%s\n' "$pub" > "$tmpkey"
-    echo -e "${CYAN}========== 将要安装的公钥 ==========${NC}"
+    echo -e "${CYAN}--- 公钥指纹 ---${NC}"
     if command -v ssh-keygen >/dev/null 2>&1; then
         ssh-keygen -lf "$tmpkey" 2>/dev/null | sed 's/^/  /'
     else
         printf '%s\n' "$pub" | cut -c1-60 | sed 's/^/  /'
     fi
-    read -p "确认替换 /root/.ssh/authorized_keys ？(y/N): " yn
-    case $yn in
-        y|Y) ;;
-        *) rm -f "$tmpkey"; echo -e "${YELLOW}已取消${NC}"; sleep 1; return ;;
-    esac
-
-    mkdir -p /root/.ssh
-    chmod 700 /root/.ssh
+    mkdir -p /root/.ssh && chmod 700 /root/.ssh
     if [ -s /root/.ssh/authorized_keys ]; then
         bak="/root/.ssh/authorized_keys.bak.$(date +%Y%m%d-%H%M%S)"
         cp -a /root/.ssh/authorized_keys "$bak"
@@ -1252,7 +1168,6 @@ replace_ssh_key() {
     rm -f "$tmpkey"
     command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
 
-    # 确保 sshd 真的允许公钥登录：按生效值判断，而不是猜配置文件
     cur_pub=$(sshd -T 2>/dev/null | awk '$1=="pubkeyauthentication"{print $2; exit}')
     cur_root=$(sshd -T 2>/dev/null | awk '$1=="permitrootlogin"{print $2; exit}')
     add=""
@@ -1265,124 +1180,228 @@ replace_ssh_key() {
             mkdir -p /etc/ssh/sshd_config.d
             printf '%s' "$add" > /etc/ssh/sshd_config.d/99-pubkey-login.conf
             chmod 600 /etc/ssh/sshd_config.d/99-pubkey-login.conf
-            echo "sshd 配置已补充：/etc/ssh/sshd_config.d/99-pubkey-login.conf"
+            echo "sshd 已补配置：/etc/ssh/sshd_config.d/99-pubkey-login.conf"
         else
             printf '%s' "$add" >> /etc/ssh/sshd_config
-            echo "sshd 配置已补充：/etc/ssh/sshd_config"
+            echo "sshd 已补配置：/etc/ssh/sshd_config"
         fi
     else
-        echo "sshd 本来就允许公钥登录，无需改配置"
+        echo "sshd 本来就允许公钥登录"
     fi
-
     if ! sshd -t 2>/dev/null; then
-        echo -e "${RED}sshd 配置校验失败，未重启。修复后重试${NC}"
-        read -p "按回车返回"
-        return 1
+        echo -e "${YELLOW}sshd 配置校验未通过，公钥已写入但没重启服务${NC}"
+        return 0
     fi
     if systemctl restart "$SSH_SERVICE" 2>/dev/null; then
         port=$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}')
-        echo -e "${GREEN}公钥已替换，密钥登录就绪${NC}"
-        [ -n "$bak" ] && echo "旧公钥已备份：$bak"
-        echo "现在可以用私钥登录：ssh -p ${port:-22} root@服务器IP"
+        echo -e "${GREEN}公钥已写入${NC} [旧文件备份：${bak:-无}]"
+        echo "  登录：ssh -p ${port:-22} root@服务器IP"
     else
-        echo -e "${RED}公钥已写入，但重启 $SSH_SERVICE 失败，请手动检查${NC}"
+        echo -e "${YELLOW}公钥已写入，但重启 $SSH_SERVICE 失败，请手动检查${NC}"
     fi
-    read -p "按回车返回"
+    return 0
 }
 
-# 菜单1-21 配置 SSH 私钥：从链接下载或直接粘贴，存到 /root/.ssh/id_*，用于这台机器去连别的机器
-# 私钥只会落到执行本功能的机器上，不会进仓库、不会上传
-setup_ssh_private_key() {
+# 保存私钥到 /root/.ssh/id_*，并反推打印对应公钥
+apply_ssh_privkey() {
+    local src="$1" keytype target bak pub
+    [ -s "$src" ] || return 1
+    if ! grep -q -- '-----BEGIN .*PRIVATE KEY-----' "$src" 2>/dev/null; then
+        echo -e "${RED}私钥内容没有 BEGIN 行，跳过${NC}"
+        return 1
+    fi
+    if grep -q 'BEGIN OPENSSH PRIVATE KEY' "$src"; then
+        keytype=id_ed25519
+    elif grep -q 'BEGIN RSA PRIVATE KEY' "$src"; then
+        keytype=id_rsa
+    elif grep -q 'BEGIN EC PRIVATE KEY' "$src"; then
+        keytype=id_ecdsa
+    else
+        keytype=id_key
+    fi
+    mkdir -p /root/.ssh && chmod 700 /root/.ssh
+    target="/root/.ssh/$keytype"
+    if [ -e "$target" ]; then
+        bak="$target.bak.$(date +%Y%m%d-%H%M%S)"
+        cp -a "$target" "$bak"
+    fi
+    cat "$src" > "$target"
+    chmod 600 "$target"
+    chown root:root "$target" 2>/dev/null || true
+    command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
+    echo -e "${GREEN}私钥已保存${NC}：$target [旧文件备份：${bak:-无}]"
+    if command -v ssh-keygen >/dev/null 2>&1; then
+        if pub=$(ssh-keygen -y -P '' -f "$target" </dev/null 2>/dev/null); then
+            echo "  对应公钥（要让它登录别的机器就把这行加到那台的 authorized_keys）："
+            printf '%s\n' "$pub" | cut -c1-72 | sed 's/^/    /'
+        else
+            echo -e "${YELLOW}  私钥带 passphrase，连接时会提示输入短语${NC}"
+        fi
+    fi
+    return 0
+}
+
+# 菜单1-20 一键替换 SSH 密钥：先问公钥，回车后接着问私钥，两个都有内容就是替换成功
+replace_ssh_key() {
     if [ "$(id -u)" -ne 0 ]; then
         echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
         sleep 2
         return 1
     fi
 
-    local tmp src_sel url line keytype target bak pub
-    tmp=$(mktemp)
-    echo "私钥来源："
-    echo "  1. 链接（cnb/github/gitee 的文件页面会自动转 raw）"
-    echo "  2. 直接粘贴"
-    read -p "请选择 [1]: " src_sel
-    case "$src_sel" in
+    local bases=(
+        "https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
+        "https://raw.githubusercontent.com/sfr97/Linux/main/ssh"
+        "https://gitee.com/fr97/linux/raw/main/ssh"
+    )
+    local base pub="" sel url line pvt="" tmpf ok_pub=0 ok_pvt=0 ps ms
+
+    echo -e "${CYAN}================ 替换 SSH 密钥 ================${NC}"
+    echo -e "${YELLOW}[1/2] 公钥 -> /root/.ssh/authorized_keys${NC}"
+    echo "  1. 仓库默认 ssh/authorized_keys"
+    echo "  2. 输入公钥链接（自动转 raw）"
+    echo "  3. 直接粘贴公钥"
+    echo "  q. 取消（跳过公钥）"
+    read -p "请选择 [1]: " sel
+    case "$sel" in
+    q|Q)
+        echo "  已跳过公钥"
+        ;;
     2)
-        echo "粘贴私钥内容（含 BEGIN 与 END 行），最后单独一行输入 END 结束："
+        read -p "请输入公钥链接: " url
+        if [ -z "$url" ]; then
+            echo "  没输入链接，跳过公钥"
+        elif ! printf '%s' "$url" | grep -qE '^https?://'; then
+            echo -e "${RED}  链接必须以 http:// 或 https:// 开头，跳过公钥${NC}"
+        else
+            case "$url" in
+                *cnb.cool*/blob/*)
+                    url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
+                    ;;
+                https://github.com/*/blob/*)
+                    url=$(printf '%s' "$url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
+                    ;;
+                https://gitee.com/*/blob/*)
+                    url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
+                    ;;
+            esac
+            echo "  实际下载地址：$url"
+            pub=$(curl -fsSL --connect-timeout 8 --max-time 30 "$url" 2>/dev/null \
+                | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+            [ -n "$pub" ] || echo -e "${RED}  这个链接没取到公钥内容，跳过公钥${NC}"
+        fi
+        ;;
+    3)
+        echo "  粘贴公钥（一行一把，最后单独一行输入 END 结束）："
         while IFS= read -r line; do
             [ "$line" = "END" ] && break
-            printf '%s\n' "$line" >> "$tmp"
+            printf '%s\n' "$line"
+        done > "${TMPDIR:-/tmp}/.ssh_pub.$$"
+        pub=$(sed 's/\r$//' "${TMPDIR:-/tmp}/.ssh_pub.$$" | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+        rm -f "${TMPDIR:-/tmp}/.ssh_pub.$$"
+        [ -n "$pub" ] || echo -e "${RED}  没读到内容，跳过公钥${NC}"
+        ;;
+    *)
+        for base in "${bases[@]}"; do
+            pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
+                | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+            [ -n "$pub" ] && break
+        done
+        [ -n "$pub" ] || {
+            echo -e "${RED}  没取到公钥：仓库 ssh/authorized_keys 没有有效行，或三个源都不可达${NC}"
+            echo "  把公钥贴进 https://cnb.cool/sfr97/Linux/-/blob/main/ssh/authorized_keys 后重试"
+        }
+        ;;
+    esac
+    if [ -n "$pub" ] && ! printf '%s\n' "$pub" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256)'; then
+        echo -e "${RED}  公钥格式不对（应以 ssh-rsa / ssh-ed25519 / ecdsa-sha2-nistp256 开头），跳过公钥${NC}"
+        pub=""
+    fi
+
+    echo
+    echo -e "${YELLOW}[2/2] 私钥 -> /root/.ssh/id_*（用于这台机器去连别的机器）${NC}"
+    echo "  1. 输入私钥链接（自动转 raw）"
+    echo "  2. 直接粘贴私钥"
+    echo "  q. 取消（跳过私钥）"
+    read -p "请选择 [1]: " sel
+    tmpf=$(mktemp)
+    case "$sel" in
+    q|Q)
+        echo "  已跳过私钥"
+        rm -f "$tmpf"; tmpf=""
+        ;;
+    2)
+        echo "  粘贴私钥内容（含 BEGIN 与 END 行），最后单独一行输入 END 结束："
+        while IFS= read -r line; do
+            [ "$line" = "END" ] && break
+            printf '%s\n' "$line" >> "$tmpf"
         done
         ;;
     *)
         read -p "请输入私钥链接: " url
-        case "$url" in
-            http://*|https://*) ;;
-            *) echo -e "${RED}链接必须以 http:// 或 https:// 开头${NC}"; rm -f "$tmp"; read -p "按回车返回"; return 1 ;;
-        esac
-        case "$url" in
-            *cnb.cool*/blob/*)
-                url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
-                ;;
-            https://github.com/*/blob/*)
-                url=$(printf '%s' "$url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
-                ;;
-            https://gitee.com/*/blob/*)
-                url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
-                ;;
-        esac
-        echo "实际下载地址：$url"
-        if ! curl -fsSL --connect-timeout 8 --max-time 30 "$url" -o "$tmp" 2>/dev/null; then
-            echo -e "${RED}下载失败：$url${NC}"; rm -f "$tmp"; read -p "按回车返回"; return 1
+        if [ -z "$url" ]; then
+            echo "  没输入链接，跳过私钥"
+            rm -f "$tmpf"; tmpf=""
+        elif ! printf '%s' "$url" | grep -qE '^https?://'; then
+            echo -e "${RED}  链接必须以 http:// 或 https:// 开头，跳过私钥${NC}"
+            rm -f "$tmpf"; tmpf=""
+        else
+            case "$url" in
+                *cnb.cool*/blob/*)
+                    url=$(printf '%s' "$url" | sed 's#/-/blob/#/-/git/raw/#; s#/blob/#/-/git/raw/#')
+                    ;;
+                https://github.com/*/blob/*)
+                    url=$(printf '%s' "$url" | sed -E 's#^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$#https://raw.githubusercontent.com/\1/\2/\3#')
+                    ;;
+                https://gitee.com/*/blob/*)
+                    url=$(printf '%s' "$url" | sed -E 's#^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$#https://gitee.com/\1/\2/raw/\3#')
+                    ;;
+            esac
+            echo "  实际下载地址：$url"
+            if ! curl -fsSL --connect-timeout 8 --max-time 30 "$url" -o "$tmpf" 2>/dev/null || [ ! -s "$tmpf" ]; then
+                echo -e "${RED}  下载失败，跳过私钥${NC}"
+                rm -f "$tmpf"; tmpf=""
+            fi
         fi
         ;;
     esac
-
-    sed -i 's/\r$//' "$tmp" 2>/dev/null
-    if ! grep -q -- '-----BEGIN .*PRIVATE KEY-----' "$tmp" 2>/dev/null; then
-        echo -e "${RED}内容里没有私钥的 BEGIN 行，贴错了或者链接指向的不是私钥${NC}"
-        rm -f "$tmp"; read -p "按回车返回"; return 1
-    fi
-    if grep -q 'BEGIN OPENSSH PRIVATE KEY' "$tmp"; then
-        keytype=id_ed25519
-    elif grep -q 'BEGIN RSA PRIVATE KEY' "$tmp"; then
-        keytype=id_rsa
-    elif grep -q 'BEGIN EC PRIVATE KEY' "$tmp"; then
-        keytype=id_ecdsa
-    else
-        keytype=id_key
-    fi
-
-    mkdir -p /root/.ssh
-    chmod 700 /root/.ssh
-    target="/root/.ssh/$keytype"
-    read -p "保存为 $target ？(y/N): " yn
-    case "$yn" in
-        y|Y) ;;
-        *) rm -f "$tmp"; echo -e "${YELLOW}已取消${NC}"; sleep 1; return ;;
-    esac
-    if [ -e "$target" ]; then
-        bak="$target.bak.$(date +%Y%m%d-%H%M%S)"
-        cp -a "$target" "$bak"
-        echo "原私钥已备份：$bak"
-    fi
-    cat "$tmp" > "$target"
-    chmod 600 "$target"
-    chown root:root "$target" 2>/dev/null || true
-    rm -f "$tmp"
-    command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
-
-    echo -e "${GREEN}私钥已保存：$target${NC}"
-    if command -v ssh-keygen >/dev/null 2>&1; then
-        if pub=$(ssh-keygen -y -P '' -f "$target" </dev/null 2>/dev/null); then
-            echo "这把私钥对应的公钥："
-            printf '%s\n' "$pub" | cut -c1-72 | sed 's/^/  /'
-            echo "  （完整：ssh-keygen -y -f $target）"
-            echo "要让它登录别的机器，就把上面这个公钥加进那台机器的 authorized_keys"
+    if [ -n "$tmpf" ]; then
+        sed -i 's/\r$//' "$tmpf" 2>/dev/null
+        if grep -q -- '-----BEGIN .*PRIVATE KEY-----' "$tmpf" 2>/dev/null; then
+            pvt="$tmpf"
         else
-            echo -e "${YELLOW}私钥带密码短语（passphrase），连接时会提示输入，未自动推导公钥${NC}"
+            echo -e "${RED}  内容里没有私钥的 BEGIN 行，跳过私钥${NC}"
+            rm -f "$tmpf"
         fi
     fi
-    echo "用法：ssh -i $target user@目标IP    scp -i $target 文件 user@目标IP:路径"
+
+    echo
+    echo -e "${CYAN}================ 执行 ================${NC}"
+    if [ -n "$pub" ]; then
+        apply_ssh_pubkey "$pub" && ok_pub=1
+    else
+        echo "  公钥：本次未提供"
+    fi
+    if [ -n "$pvt" ]; then
+        apply_ssh_privkey "$pvt" && ok_pvt=1
+        rm -f "$pvt"
+    else
+        echo "  私钥：本次未提供"
+    fi
+
+    if [ "$ok_pub" = 1 ]; then ps="${GREEN}已替换${NC}"; else ps="${YELLOW}未替换${NC}"; fi
+    if [ "$ok_pvt" = 1 ]; then ms="${GREEN}已保存${NC}"; else ms="${YELLOW}未保存${NC}"; fi
+    echo
+    echo -e "${CYAN}================ 结果 ================${NC}"
+    echo -e "  公钥：$ps"
+    echo -e "  私钥：$ms"
+    if [ "$ok_pub" = 1 ] && [ "$ok_pvt" = 1 ]; then
+        echo -e "${GREEN}公钥与私钥都已替换成功${NC}"
+    elif [ "$ok_pub" = 0 ] && [ "$ok_pvt" = 0 ]; then
+        echo -e "${YELLOW}这次什么都没改${NC}"
+    else
+        echo -e "${YELLOW}只完成了其中一项，另一项按上面提示补一次即可${NC}"
+    fi
     read -p "按回车返回"
 }
 
