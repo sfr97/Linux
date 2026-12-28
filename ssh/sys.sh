@@ -35,6 +35,7 @@ system_menu() {
     echo "20. 一键替换SSH公/私密钥"
     echo "21. 一键添加SSH公钥（追加）"
     echo "22. 一键删除SSH公/私密钥"
+    echo "23. 密码登录开关（应急用）"
     echo "q. 返回上级菜单"
 }
 
@@ -1151,10 +1152,140 @@ system_run() {
         20) replace_ssh_key ;;
         21) add_ssh_pubkey ;;
         22) delete_ssh_key ;;
+        23) toggle_password_login ;;
         q) break ;;
         *) echo -e "${RED}无效选项${NC}"; sleep 1 ;;
         esac
     done
+}
+
+# 在 sshd 主配置里设置某项（系统没有 sshd_config.d 时用）
+set_sshd_option() {
+    local key="$1" val="$2" f=/etc/ssh/sshd_config
+    [ -f "$f" ] || return 1
+    if grep -qiE "^[[:space:]]*#[[:space:]]*${key}([[:space:]]|$)" "$f"; then
+        sed -i -E "s|^[[:space:]]*#[[:space:]]*${key}([[:space:]].*)?$|${key} ${val}|" "$f"
+    elif grep -qiE "^[[:space:]]*${key}([[:space:]]|$)" "$f"; then
+        sed -i -E "s|^[[:space:]]*${key}([[:space:]].*)?$|${key} ${val}|" "$f"
+    else
+        printf '%s %s\n' "$key" "$val" >> "$f"
+    fi
+}
+
+# 菜单1-23 密码登录应急开关：开着临时用，可选 N 分钟后自动关
+toggle_password_login() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
+        sleep 2
+        return 1
+    fi
+
+    local d=/etc/ssh/sshd_config.d conf=/etc/ssh/sshd_config.d/00-password-login.conf
+    local pw pa pr kn pw_txt sel min yn off use_d=1
+    echo -e "${CYAN}================ 密码登录开关（应急用）================${NC}"
+    pw=$(passwd -S root 2>/dev/null | awk '{print $2}')
+    pa=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication"{print $2; exit}')
+    pr=$(sshd -T 2>/dev/null | awk '$1=="permitrootlogin"{print $2; exit}')
+    kn=$(grep -cvE '^[[:space:]]*(#|$)' /root/.ssh/authorized_keys 2>/dev/null)
+    [ -n "$kn" ] || kn=0
+    case "$pw" in
+        P)  pw_txt="${GREEN}已设置${NC}" ;;
+        L)  pw_txt="${YELLOW}已锁定（不能密码登录）${NC}" ;;
+        NP) pw_txt="${YELLOW}空密码（不能密码登录）${NC}" ;;
+        *)  pw_txt="${YELLOW}未知${NC}" ;;
+    esac
+    echo "  当前状态："
+    echo -e "    root 密码：$pw_txt"
+    echo "    密码认证：${pa:-未知}    root 登录：${pr:-未知}"
+    echo "    公钥数量：$kn 把"
+    echo
+    echo "  1. 开启密码登录（应急，用完记得关）"
+    echo "  2. 关闭密码登录（只留公钥）"
+    echo "  q. 返回"
+    read -p "请选择: " sel
+
+    if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config 2>/dev/null; then
+        use_d=0
+    fi
+
+    case "$sel" in
+    1)
+        if [ "$pw" != "P" ]; then
+            echo -e "${YELLOW}root 现在没有可用密码，先设一个才能用密码登录${NC}"
+            read -p "现在给 root 设置密码？(Y/n): " yn
+            case "$yn" in
+                n|N) echo -e "${RED}  没设密码，开了也登不进去，已中止${NC}"; read -p "按回车返回"; return 0 ;;
+                *)   passwd root ;;
+            esac
+        fi
+        read -p "开启后多少分钟自动关闭？（回车=不自动，填数字如 30）: " min
+        mkdir -p "$d" 2>/dev/null
+        if [ "$use_d" = 1 ]; then
+            printf 'PasswordAuthentication yes\nPermitRootLogin yes\n' > "$conf"
+            chmod 600 "$conf"
+            echo "已写入：$conf"
+        else
+            set_sshd_option PasswordAuthentication yes
+            set_sshd_option PermitRootLogin yes
+            echo "已改：/etc/ssh/sshd_config（这台机器没有 sshd_config.d）"
+        fi
+        if ! sshd -t 2>/dev/null; then
+            echo -e "${RED}sshd 配置校验未通过，没有重启服务${NC}"
+            sshd -t 2>&1 | head -3 | sed 's/^/  /'
+            read -p "按回车返回"
+            return 0
+        fi
+        systemctl reload "$SSH_SERVICE" 2>/dev/null || systemctl restart "$SSH_SERVICE" 2>/dev/null
+        echo -e "${GREEN}密码登录已开启${NC}"
+        ssh_key_log "PWDLOGIN ON ${min:+自动关=${min}分钟}"
+        echo "  验证：另开一个终端 ssh root@本机IP，用刚设的密码登"
+        if [ -n "$min" ] && printf '%s' "$min" | grep -qE '^[0-9]+$' && [ "$use_d" = 1 ]; then
+            off=/root/.ssh-pwdlogin-off.sh
+            cat > "$off" <<EOF
+#!/bin/bash
+printf 'PasswordAuthentication no\n' > "$conf"
+sshd -t && systemctl reload $SSH_SERVICE
+EOF
+            chmod 700 "$off"
+            if command -v systemd-run >/dev/null 2>&1 && \
+               systemd-run --on-active="${min}min" --unit=ssh-pwdlogin-off --collect /bin/bash "$off" >/dev/null 2>&1; then
+                echo "  已安排 $min 分钟后自动关闭"
+            else
+                echo -e "${YELLOW}  定时没建成，请自己记得关；也可以执行 $off${NC}"
+            fi
+        elif [ -n "$min" ]; then
+            echo -e "${YELLOW}  这台机器没有 sshd_config.d，定时脚本不做，请自己记得关${NC}"
+        fi
+        echo -e "${YELLOW}  应急用完回来选 2 关掉${NC}"
+        ;;
+    2)
+        if [ "$kn" = "0" ]; then
+            echo -e "${RED}authorized_keys 里一把公钥都没有，关掉密码登录就再也进不来了${NC}"
+            read -p "确定继续？(输入 yes): " yn
+            [ "$yn" = "yes" ] || { echo "已取消"; read -p "按回车返回"; return 0; }
+        fi
+        mkdir -p "$d" 2>/dev/null
+        if [ "$use_d" = 1 ]; then
+            printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > "$conf"
+            chmod 600 "$conf"
+            echo "已写入：$conf"
+        else
+            set_sshd_option PasswordAuthentication no
+            set_sshd_option PermitRootLogin prohibit-password
+            echo "已改：/etc/ssh/sshd_config"
+        fi
+        if ! sshd -t 2>/dev/null; then
+            echo -e "${RED}sshd 配置校验未通过，没有重启服务${NC}"
+            read -p "按回车返回"
+            return 0
+        fi
+        systemctl reload "$SSH_SERVICE" 2>/dev/null || systemctl restart "$SSH_SERVICE" 2>/dev/null
+        echo -e "${GREEN}密码登录已关闭${NC}，root 只能用公钥登录"
+        ssh_key_log "PWDLOGIN OFF"
+        ;;
+    *) ;;
+    esac
+    read -p "按回车返回"
 }
 
 # ===== SSH 密钥操作日志 =====
