@@ -23,6 +23,7 @@ system_menu() {
     echo "17. 系统清理"
     echo "18. 查看ipv4在线主机数量"
     echo "19. 查看ipv6(64段)在线主机数量"
+    echo "20. 一键替换SSH公钥（密钥登录）"
     echo "q. 返回上级菜单"
 }
 
@@ -1136,10 +1137,108 @@ system_run() {
         17) linux_clean ;;
         18) scan_ipv4 ;;
         19) scan_ipv6 ;;
+        20) replace_ssh_key ;;
         q) break ;;
         *) echo -e "${RED}无效选项${NC}"; sleep 1 ;;
         esac
     done
+}
+
+# 菜单1-20 一键替换 root 的 SSH 公钥
+# 公钥固定在仓库 ssh/authorized_keys，换钥只需要改仓库那个文件，服务器上跑一次本功能即可
+replace_ssh_key() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo -e "${RED}必须使用 root / sudo 执行此功能${NC}"
+        sleep 2
+        return 1
+    fi
+
+    local bases=(
+        "https://cnb.cool/sfr97/Linux/-/git/raw/main/ssh"
+        "https://raw.githubusercontent.com/sfr97/Linux/main/ssh"
+        "https://gitee.com/fr97/linux/raw/main/ssh"
+    )
+    local base pub="" tmpkey n bak cur_pub cur_root add port
+    for base in "${bases[@]}"; do
+        pub=$(curl -fsSL --connect-timeout 6 --max-time 20 "${base}/authorized_keys" 2>/dev/null \
+            | sed 's/\r$//' | grep -vE '^[[:space:]]*(#|$)' | head -n 20)
+        [ -n "$pub" ] && break
+    done
+    if [ -z "$pub" ]; then
+        echo -e "${RED}没取到公钥：仓库 ssh/authorized_keys 里没有有效行，或三个源都不可达${NC}"
+        echo "把公钥贴进 https://cnb.cool/sfr97/Linux/-/blob/main/ssh/authorized_keys 后重试"
+        read -p "按回车返回"
+        return 1
+    fi
+    if ! printf '%s\n' "$pub" | grep -qE '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519|sk-ecdsa-sha2-nistp256)'; then
+        echo -e "${RED}格式不对：每行应以 ssh-rsa / ssh-ed25519 / ecdsa-sha2-nistp256 开头${NC}"
+        read -p "按回车返回"
+        return 1
+    fi
+
+    tmpkey=$(mktemp)
+    printf '%s\n' "$pub" > "$tmpkey"
+    echo -e "${CYAN}========== 将要安装的公钥 ==========${NC}"
+    if command -v ssh-keygen >/dev/null 2>&1; then
+        ssh-keygen -lf "$tmpkey" 2>/dev/null | sed 's/^/  /'
+    else
+        printf '%s\n' "$pub" | cut -c1-60 | sed 's/^/  /'
+    fi
+    read -p "确认替换 /root/.ssh/authorized_keys ？(y/N): " yn
+    case $yn in
+        y|Y) ;;
+        *) rm -f "$tmpkey"; echo -e "${YELLOW}已取消${NC}"; sleep 1; return ;;
+    esac
+
+    mkdir -p /root/.ssh
+    chmod 700 /root/.ssh
+    if [ -s /root/.ssh/authorized_keys ]; then
+        bak="/root/.ssh/authorized_keys.bak.$(date +%Y%m%d-%H%M%S)"
+        cp -a /root/.ssh/authorized_keys "$bak"
+    fi
+    cat "$tmpkey" > /root/.ssh/authorized_keys
+    chmod 600 /root/.ssh/authorized_keys
+    chown root:root /root/.ssh/authorized_keys 2>/dev/null || true
+    rm -f "$tmpkey"
+    # CentOS 系开着 SELinux 时，新写进去的文件不带 ssh_home_t，sshd 读不到
+    command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
+
+    # 确保 sshd 真的允许公钥登录：按生效值判断，而不是猜配置文件
+    cur_pub=$(sshd -T 2>/dev/null | awk '$1=="pubkeyauthentication"{print $2; exit}')
+    cur_root=$(sshd -T 2>/dev/null | awk '$1=="permitrootlogin"{print $2; exit}')
+    add=""
+    [ "$cur_pub" = "yes" ] || add="${add}PubkeyAuthentication yes"$'\n'
+    case "$cur_root" in
+        no|forced-commands-only) add="${add}PermitRootLogin yes"$'\n' ;;
+    esac
+    if [ -n "$add" ]; then
+        if grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config 2>/dev/null; then
+            mkdir -p /etc/ssh/sshd_config.d
+            printf '%s' "$add" > /etc/ssh/sshd_config.d/99-pubkey-login.conf
+            chmod 600 /etc/ssh/sshd_config.d/99-pubkey-login.conf
+            echo "sshd 配置已补充：/etc/ssh/sshd_config.d/99-pubkey-login.conf"
+        else
+            printf '%s' "$add" >> /etc/ssh/sshd_config
+            echo "sshd 配置已补充：/etc/ssh/sshd_config"
+        fi
+    else
+        echo "sshd 本来就允许公钥登录，无需改配置"
+    fi
+
+    if ! sshd -t 2>/dev/null; then
+        echo -e "${RED}sshd 配置校验失败，未重启。修复后重试${NC}"
+        read -p "按回车返回"
+        return 1
+    fi
+    if systemctl restart "$SSH_SERVICE" 2>/dev/null; then
+        port=$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}')
+        echo -e "${GREEN}公钥已替换，密钥登录就绪${NC}"
+        [ -n "$bak" ] && echo "旧公钥已备份：$bak"
+        echo "现在可以用私钥登录：ssh -p ${port:-22} root@服务器IP"
+    else
+        echo -e "${RED}公钥已写入，但重启 $SSH_SERVICE 失败，请手动检查${NC}"
+    fi
+    read -p "按回车返回"
 }
 
 # 菜单1-18 扫描同 /24 段开放 22/80/3389 的主机

@@ -1,0 +1,5 @@
+# 这里放远程登录用的 SSH 公钥，菜单第 20 项会把下面的非注释行整体写进服务器的 /root/.ssh/authorized_keys。
+# 换钥只改这个文件：把下面那行示例换成你自己的公钥（一行一个，可以放多个）。
+# 公钥从本机取：Linux/macOS 执行 cat ~/.ssh/id_ed25519.pub，Windows 在 C:\Users\你\.ssh\id_ed25519.pub。
+# 格式示例（把整行替换掉，别留着这行注释）：
+# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... your@email
