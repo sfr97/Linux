@@ -246,13 +246,17 @@ del /q "%~2" 2>nul
 exit /b
 
 :check_sh
-rem %1 = path to reinstall.sh; valid when size >= 100000 bytes and line 1 is a shebang
+rem %1 = path to reinstall.sh; needs size >= 100000, line 1 shebang, and the POSIXLY_CORRECT fix
 rem delayed expansion must be off here, a literal exclamation mark would be eaten
 setlocal DisableDelayedExpansion
 set "sh_file=%~1"
 if not exist "%sh_file%" goto :check_sh_fail
 for %%A in ("%sh_file%") do if %%~zA LSS 100000 goto :check_sh_fail
 findstr /b /l /c:"#!" "%sh_file%" >nul 2>nul
+if errorlevel 1 goto :check_sh_fail
+rem A stale copy passing the size/shebang checks would otherwise never be re-downloaded.
+rem Match the full phrase: upstream line 42 also contains POSIXLY_CORRECT alone.
+findstr /c:"unset POSIXLY_CORRECT" "%sh_file%" >nul 2>nul
 if errorlevel 1 goto :check_sh_fail
 exit /b 0
 :check_sh_fail
