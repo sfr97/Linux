@@ -1588,7 +1588,7 @@ replace_ssh_key() {
         return 1
     fi
 
-    local pub="" sel url line pvt="" tmpf ok_pub=0 ok_pvt=0 ps ms default
+    local pub="" sel url line pvt="" tmpf ok_pub=0 ok_pvt=0 ps ms default cf cur_n new_n
 
     echo -e "${CYAN}================ 替换 SSH 密钥 ================${NC}"
     echo "  说明：公钥管「谁能登进这台机器」，私钥管「这台机器拿什么身份连别人」。"
@@ -1663,7 +1663,19 @@ replace_ssh_key() {
     echo
     echo -e "${CYAN}================ 执行 ================${NC}"
     if [ -n "$pub" ]; then
-        apply_ssh_pubkey "$pub" && ok_pub=1
+        cur_n=$(grep -cvE '^[[:space:]]*(#|$)' /root/.ssh/authorized_keys 2>/dev/null)
+        [ -n "$cur_n" ] || cur_n=0
+        new_n=$(printf '%s\n' "$pub" | grep -cvE '^[[:space:]]*(#|$)' 2>/dev/null)
+        [ -n "$new_n" ] || new_n=0
+        if [ "$cur_n" -gt 0 ]; then
+            echo -e "${YELLOW}当前 authorized_keys 有 $cur_n 把公钥，这次将整体替换为 $new_n 把，旧的 $cur_n 把会退到 .bak${NC}"
+            read -p "确认覆盖？(yes/N): " cf
+            case "$cf" in
+                yes|YES|Yes|y|Y) ;;
+                *) echo -e "${YELLOW}  已取消替换公钥，authorized_keys 保持原样${NC}"; pub="" ;;
+            esac
+        fi
+        [ -n "$pub" ] && apply_ssh_pubkey "$pub" && ok_pub=1
     else
         echo "  公钥：本次未提供"
     fi
