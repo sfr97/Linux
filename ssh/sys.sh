@@ -1217,7 +1217,7 @@ apply_ssh_pubkey() {
 
 # 保存私钥到 /root/.ssh/id_*，并反推打印对应公钥
 apply_ssh_privkey() {
-    local src="$1" keytype target bak pub
+    local src="$1" keytype target bak pub i=2 existed=""
     [ -s "$src" ] || return 1
     if ! grep -q -- '-----BEGIN .*PRIVATE KEY-----' "$src" 2>/dev/null; then
         echo -e "${RED}私钥内容没有 BEGIN 行，跳过${NC}"
@@ -1235,14 +1235,29 @@ apply_ssh_privkey() {
     mkdir -p /root/.ssh && chmod 700 /root/.ssh
     target="/root/.ssh/$keytype"
     if [ -e "$target" ]; then
-        bak="$target.bak.$(date +%Y%m%d-%H%M%S)"
-        cp -a "$target" "$bak"
+        if cmp -s "$src" "$target" 2>/dev/null; then
+            echo -e "${YELLOW}这把私钥已经在了：$target，不重复保存${NC}"
+            existed=1
+        else
+            # 同类型已有别的私钥，顺延编号，不覆盖原来那把
+            while [ -e "$target" ]; do
+                target="/root/.ssh/${keytype}_${i}"
+                i=$((i+1))
+            done
+        fi
     fi
-    cat "$src" > "$target"
-    chmod 600 "$target"
-    chown root:root "$target" 2>/dev/null || true
-    command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
-    echo -e "${GREEN}私钥已保存${NC}：$target [旧文件备份：${bak:-无}]"
+    if [ -z "$existed" ]; then
+        cat "$src" > "$target"
+        chmod 600 "$target"
+        chown root:root "$target" 2>/dev/null || true
+        command -v restorecon >/dev/null 2>&1 && restorecon -R /root/.ssh 2>/dev/null
+        echo -e "${GREEN}私钥已保存${NC}：$target"
+        if [ "$(basename "$target")" != "$keytype" ]; then
+            echo -e "${YELLOW}  注意：文件名不是默认的 $keytype，ssh/scp 不会自动用它${NC}"
+            echo "        连接时指定：ssh -i $target root@目标IP"
+            echo "        或写进 ~/.ssh/config：IdentityFile $target"
+        fi
+    fi
     if command -v ssh-keygen >/dev/null 2>&1; then
         if pub=$(ssh-keygen -y -P '' -f "$target" </dev/null 2>/dev/null); then
             echo "  对应公钥（要让它登录别的机器就把这行加到那台的 authorized_keys）："
