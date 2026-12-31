@@ -14,7 +14,7 @@ _MOD_TMP=""
 
 # 加载模块：本地 ssh/ 目录优先；单管道 curl|bash 时本地没有，多源并行下载后再 source
 # 原来是串行拉 12 个文件、每个最长 120 秒且全程无任何输出，境外机器上看起来就是卡死
-MODULES=(common sys network disk scripts optimize docker mirror panels cloudimg dd extra)
+MODULES=(common sys network disk scripts optimize docker mirror panels cloudimg dd extra jump)
 
 fetch_module() {
     local name="$1" base
@@ -100,6 +100,7 @@ show_menu() {
     echo "12. bin456789系统DD"
     echo "13. 应用商店(1p-apps)"
     echo "14. 工具扩展(报告/加固/测速/定时任务/清理/端口)"
+    echo "15. 跳板机菜单"
     echo "q. 退出"
 }
 
@@ -174,6 +175,7 @@ do
     12) xitong_menu ;;
     13) appstore_run ;;
     14) extra_run ;;
+    15) jump_run ;;
     q|quit)
         echo -e "${GREEN}已退出${NC}"
         exit 0
